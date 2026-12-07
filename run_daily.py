@@ -10,14 +10,14 @@ import pandas as pd
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--no-fetch', action='store_true'); ap.add_argument('--now'); ap.add_argument('--mask-future', action='store_true')
-ap.add_argument('--root', default=str(Path(__file__).resolve().parent.parent))
+ap.add_argument('--root', default=str(Path(__file__).resolve().parent))
 a = ap.parse_args()
-root = Path(a.root); (root / 'data').mkdir(exist_ok=True); (root / 'docs').mkdir(exist_ok=True)
+root = Path(a.root)
 now = datetime.fromisoformat(a.now.replace('Z', '+00:00')) if a.now else datetime.now(timezone.utc)
 
 def load(p, default):
     return json.load(open(p)) if Path(p).exists() else default
-state = dict(games=load(root / 'data/games.json', []), lines=load(root / 'data/lines.json', {}), stats=load(root / 'data/stats.json', {}))
+state = dict(games=load(root / 'games.json', []), lines=load(root / 'lines.json', {}), stats=load(root / 'stats.json', {}))
 
 if not a.no_fetch:
     key = os.environ.get('CBBD_API_KEY', '').strip()
@@ -25,9 +25,9 @@ if not a.no_fetch:
     if not key:
         sys.exit('No API key found. In GitHub: Settings > Secrets and variables > Actions > New repository secret named CBBD_API_KEY.')
     print('Fetching...'); state = core.fetch_update(state, key, now)
-    json.dump(state['games'], open(root / 'data/games.json', 'w'), separators=(',', ':'))
-    json.dump(state['lines'], open(root / 'data/lines.json', 'w'), separators=(',', ':'))
-    json.dump(state['stats'], open(root / 'data/stats.json', 'w'), separators=(',', ':'))
+    json.dump(state['games'], open(root / 'games.json', 'w'), separators=(',', ':'))
+    json.dump(state['lines'], open(root / 'lines.json', 'w'), separators=(',', ':'))
+    json.dump(state['stats'], open(root / 'stats.json', 'w'), separators=(',', ':'))
 
 if a.mask_future:       # test only: pretend games after "now" have not been played yet
     for g in state['games']:
@@ -39,12 +39,12 @@ if a.mask_future:       # test only: pretend games after "now" have not been pla
 
 G = core.build_G(state, now)
 picks, checked = core.make_picks(G)
-log = core.update_log(load(root / 'docs/log.json', []), picks, G, now)
+log = core.update_log(load(root / 'log.json', []), picks, G, now)
 rec = core.record(log)
 graded = [e for e in log if e['result'] in ('W', 'L', 'P')]
 graded.sort(key=lambda e: e['tip'], reverse=True)
 data = dict(updated=now.isoformat(), statsAsOf=state['stats'].get('asOf'), checked=checked, picks=picks, record=rec, recent=graded[:80],
             rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
-json.dump(data, open(root / 'docs/data.json', 'w'), separators=(',', ':'))
-json.dump(log, open(root / 'docs/log.json', 'w'), separators=(',', ':'))
+json.dump(data, open(root / 'data.json', 'w'), separators=(',', ':'))
+json.dump(log, open(root / 'log.json', 'w'), separators=(',', ':'))
 print(f"{now:%Y-%m-%d %H:%M} UTC | games checked {checked} | picks {len(picks)} (ats {sum(p['kind']=='ats' for p in picks)}, ou {sum(p['kind']=='ou' for p in picks)}) | record {rec['all']} | pending {rec['pending']}")
