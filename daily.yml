@@ -1,0 +1,37 @@
+name: Update picks
+
+on:
+  schedule:
+    - cron: "30 10 * * *"   # grades last night's games
+    - cron: "30 16 * * *"   # morning picks (about 11:30 am Eastern)
+    - cron: "15 22 * * *"   # evening picks (about 5:15 pm Eastern)
+  workflow_dispatch:        # lets you press "Run workflow" yourself
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-picks
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install packages
+        run: pip install pandas numpy
+      - name: Fetch data, make picks, grade picks
+        env:
+          CBBD_API_KEY: ${{ secrets.CBBD_API_KEY }}
+        run: python engine/run_daily.py
+      - name: Save results
+        run: |
+          git config user.name "picks-bot"
+          git config user.email "picks-bot@users.noreply.github.com"
+          git add data docs
+          if git diff --cached --quiet; then echo "Nothing changed"; else git commit -m "Update picks $(date -u +'%Y-%m-%d %H:%M') UTC" && git push; fi

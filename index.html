@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Courtside Edge Board</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--fg:#1a1d24;--mute:#667085;--line:#e3dfd5;--accent:#d4561c;--accent-fg:#fff;--good:#1b7f4b;--bad:#b42318;--chip:#efece4}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151b;--card:#1b1f27;--fg:#eceff4;--mute:#9aa4b2;--line:#2b303b;--accent:#f0712f;--accent-fg:#16110d;--good:#4cc38a;--bad:#ff7a70;--chip:#252a34;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12151b;--card:#1b1f27;--fg:#eceff4;--mute:#9aa4b2;--line:#2b303b;--accent:#f0712f;--accent-fg:#16110d;--good:#4cc38a;--bad:#ff7a70;--chip:#252a34;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 60px}
+.wrap{max-width:860px;margin:0 auto}
+h1{font:800 26px/1.1 "Space Grotesk",Inter,system-ui,sans-serif;margin:0;letter-spacing:-.02em}
+h1 span{color:var(--accent)}
+.sub{color:var(--mute);font-size:13px;margin:6px 0 14px}
+.warn{background:var(--chip);border-left:3px solid var(--accent);padding:10px 12px;border-radius:6px;font-size:13px;margin-bottom:16px}
+nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:16px}
+nav button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:8px 14px;border-radius:999px;font:600 14px inherit;font-family:inherit;cursor:pointer}
+nav button[aria-selected="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:12px;align-items:flex-start}
+.score{flex:none;width:52px;height:52px;border-radius:10px;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font:800 22px "Space Grotesk",sans-serif;line-height:1}
+.score small{display:block;font:600 9px Inter,sans-serif;opacity:.85;margin-top:-6px;text-align:center}
+.grow{flex:1;min-width:0}
+.pick{font:700 18px "Space Grotesk",Inter,sans-serif;margin:0}
+.meta{color:var(--mute);font-size:13px}
+.why{margin:10px 0 0;padding:0;list-style:none;font-size:13.5px}
+.why li{padding:7px 0;border-top:1px solid var(--line)}
+.why b{color:var(--good)}
+.hist{font-size:13px;color:var(--mute);margin-top:8px}
+.btn{border:1px solid var(--line);background:var(--chip);color:var(--fg);border-radius:8px;padding:6px 10px;font:600 13px inherit;font-family:inherit;cursor:pointer}
+.btn.pri{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+select,input{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);max-width:100%}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.tile .n{font:800 24px "Space Grotesk",sans-serif}
+.tile .l{font-size:12px;color:var(--mute)}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:600;font-size:12px}
+.scroll{overflow-x:auto}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--chip);color:var(--mute);margin-left:6px;vertical-align:middle}
+.W{color:var(--good);font-weight:700}.L{color:var(--bad);font-weight:700}.P{color:var(--mute);font-weight:700}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.empty{color:var(--mute);padding:22px 4px;text-align:center}
+.filters{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Courtside <span>Edge Board</span></h1>
+<div class="sub" id="upd">Loading...</div>
+<div class="warn"><b>Read this first.</b> Picks come from 21 rules that held up on 15 seasons of past games. Past win rates are history, not a promise, and no pick is a lock. The running record below starts the day this site went live and is the real test.</div>
+<nav role="tablist" id="tabs"></nav>
+<main id="view"></main>
+</div>
+<script>
+var TABS=[["ats","Spread"],["ou","Over/Under"],["rec","Record"],["rules","Rules"],["bets","My Bets"]];
+var D=null,cur="ats",showAll={},confSel={};
+function el(t,a,k){var e=document.createElement(t);for(var x in (a||{})){if(x==="class")e.className=a[x];else if(x==="text")e.textContent=a[x];else e.setAttribute(x,a[x]);}(k||[]).forEach(function(c){if(c==null)return;e.appendChild(typeof c==="string"?document.createTextNode(c):c);});return e;}
+function money(n){var s=Math.abs(n).toFixed(2);return(n<0?"-$":"$")+s.replace(/\B(?=(\d{3})+(?!\d))/g,",");}
+function sgn(n,d){return(n>0?"+":"")+n.toFixed(d==null?2:d);}
+function load(k,def){try{var v=localStorage.getItem(k);return v?JSON.parse(v):def;}catch(e){return def;}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+var BETS=load("ceb_bets",[]);
+function tabs(){var n=document.getElementById("tabs");n.textContent="";TABS.forEach(function(t){var b=el("button",{role:"tab","aria-selected":String(t[0]===cur),text:t[1]});b.onclick=function(){cur=t[0];try{history.replaceState(null,"","#"+cur);}catch(e){}tabs();render();};n.appendChild(b);});}
+function tipText(p){var d=new Date(p.tip);return isNaN(d)?p.date:d.toLocaleString([], {weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});}
+function picksView(kind){
+ var v=document.getElementById("view");v.textContent="";
+ var all=D.picks.filter(function(p){return p.kind===kind;});
+ var confs=Array.from(new Set(all.map(function(p){return p.conf;}))).sort();
+ var sel=confSel[kind]||"";var list=all.filter(function(p){return !sel||p.conf===sel;});
+ var f=el("div",{class:"filters"});var s=el("select",{"aria-label":"Conference"});s.appendChild(el("option",{value:"",text:"All conferences"}));
+ confs.forEach(function(c){var o=el("option",{value:c,text:c});if(c===sel)o.selected=true;s.appendChild(o);});
+ s.onchange=function(){confSel[kind]=s.value;picksView(kind);};f.appendChild(s);
+ f.appendChild(el("span",{class:"meta",text:D.checked+" games with posted lines checked | "+all.length+" qualify"}));v.appendChild(f);
+ if(!list.length){v.appendChild(el("div",{class:"empty",text:all.length?"No picks in that conference.":"No qualifying picks right now. Lines are posted close to game day, and the board refreshes automatically."}));return;}
+ var shown=showAll[kind]?list:list.slice(0,5);
+ shown.forEach(function(p,i){v.appendChild(card(p,i+1));});
+ if(list.length>5){var b=el("button",{class:"btn",text:showAll[kind]?"Show top 5 only":"Show all "+list.length});b.onclick=function(){showAll[kind]=!showAll[kind];picksView(kind);};v.appendChild(b);}
+}
+function card(p,rank){
+ var why=el("ul",{class:"why"});
+ p.rules.forEach(function(r){why.appendChild(el("li",{},[el("span",{text:r.text+" "}),el("b",{text:"Held up "+r.pct+"% in the newest test period ("+r.rec+")"}),el("span",{class:"meta",text:" | all 15 seasons: "+r.allrec})]));});
+ var sc=el("div",{class:"score",text:String(p.score)},[el("small",{text:"of 10"})]);
+ var add=el("button",{class:"btn pri",text:"Add to My Bets"});add.onclick=function(){cur="bets";window._prefill=p.pick+" ("+p.matchup+")";tabs();render();};
+ return el("div",{class:"card"},[el("div",{class:"row"},[sc,el("div",{class:"grow"},[
+  el("p",{class:"pick",text:"#"+rank+"  "+p.pick}),
+  el("div",{class:"meta",text:p.matchup+" | "+tipText(p)+" | "+p.conf}),
+  el("div",{class:"meta",text:p.n+" rule"+(p.n>1?"s":"")+" match"})])]),
+  why,el("div",{class:"hist",text:p.hist+" That is a past win rate, not this game's chance. Break-even at -110 is 52.4%."}),
+  el("div",{style:"margin-top:10px"},[add])]);
+}
+function tile(n,l,cls){return el("div",{class:"tile"},[el("div",{class:"n "+(cls||""),text:n}),el("div",{class:"l",text:l})]);}
+function fmtRec(t){return t.w+"-"+t.l+(t.p?"-"+t.p:"");}
+function recView(){
+ var v=document.getElementById("view");v.textContent="";var r=D.record,a=r.all;
+ var pct=a.pct==null?"--":a.pct+"%";
+ var g=el("div",{class:"tiles"});
+ g.appendChild(tile(fmtRec(a),"All graded picks"));g.appendChild(tile(pct,"Win rate (52.4% to break even)",a.pct!=null&&a.pct>52.4?"pos":""));
+ g.appendChild(tile(sgn(a.units,1)+"u","Units at -110 (1u = 1 flat bet)",a.units>0?"pos":(a.units<0?"neg":"")));g.appendChild(tile(String(r.pending),"Picks waiting for final scores"));v.appendChild(g);
+ if(!a.w&&!a.l)v.appendChild(el("div",{class:"card"},[el("b",{text:"The record starts now. "}),el("span",{text:"Every pick is saved the first time it appears, with its line, then graded against the final score automatically. Nothing is added or removed afterward."})]));
+ var t=el("table");t.appendChild(el("thead",{},[el("tr",{},["Group","Record","Win %","Units"].map(function(h){return el("th",{text:h});}))]));
+ var tb=el("tbody");
+ [["Spread picks",r.ats],["Over/Under picks",r.ou],["1 rule matched (score 5)",r.tier["1"]],["2 rules matched (score 7)",r.tier["2"]],["3+ rules matched (score 8)",r.tier["3"]],["Score 7 and up",r.strong]].forEach(function(x){
+  tb.appendChild(el("tr",{},[el("td",{text:x[0]}),el("td",{text:fmtRec(x[1])}),el("td",{text:x[1].pct==null?"--":x[1].pct+"%"}),el("td",{class:x[1].units>0?"pos":(x[1].units<0?"neg":""),text:sgn(x[1].units,1)+"u"})]));});
+ t.appendChild(tb);v.appendChild(el("div",{class:"card scroll"},[t]));
+ if(D.recent.length){var t2=el("table");t2.appendChild(el("thead",{},[el("tr",{},["Game day","Pick","Final","Result"].map(function(h){return el("th",{text:h});}))]));var b2=el("tbody");
+  D.recent.forEach(function(e){b2.appendChild(el("tr",{},[el("td",{text:e.date}),el("td",{text:e.pick+" ("+e.matchup+")"}),el("td",{text:e.final||""}),el("td",{class:e.result,text:e.result==="W"?"Win":(e.result==="L"?"Loss":"Push")})]));});
+  t2.appendChild(b2);v.appendChild(el("div",{class:"card scroll"},[el("b",{text:"Latest graded picks"}),t2]));}
+}
+function rulesView(){
+ var v=document.getElementById("view");v.textContent="";
+ v.appendChild(el("div",{class:"meta",style:"margin-bottom:12px",text:"21 rules out of about 150,000 tested survived three checks: an early period, a middle period and the newest seasons. The record shown is the newest, never-used-to-pick period. Each rule on its own is only slightly better than break-even."}));
+ D.rules.forEach(function(r){v.appendChild(el("div",{class:"card"},[el("b",{text:r.kind==="ATS"?"Spread":"Under"}),el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec})]));});
+}
+function payout(stake,odds){return odds>0?stake*odds/100:stake*100/Math.abs(odds);}
+function betsView(){
+ var v=document.getElementById("view");v.textContent="";
+ var d=el("input",{placeholder:"Bet (team or total)","aria-label":"Bet",value:window._prefill||""});window._prefill="";
+ var o=el("input",{placeholder:"Odds",value:"-110",inputmode:"numeric","aria-label":"Odds"});
+ var s=el("input",{placeholder:"Stake $",inputmode:"decimal","aria-label":"Stake in dollars"});
+ var add=el("button",{class:"btn pri",text:"Add bet"});
+ add.onclick=function(){var odds=parseFloat(o.value),st=parseFloat(s.value);if(!d.value.trim()||!(st>0)||!odds||Math.abs(odds)<100)return;BETS.unshift({id:Date.now(),d:d.value.trim(),odds:odds,stake:st,res:""});save("ceb_bets",BETS);betsView();};
+ v.appendChild(el("div",{class:"form"},[d,o,s,add]));
+ var staked=0,profit=0,w=0,l=0;
+ BETS.forEach(function(b){if(b.res==="W"){w++;staked+=b.stake;profit+=payout(b.stake,b.odds);}else if(b.res==="L"){l++;staked+=b.stake;profit-=b.stake;}else if(b.res==="P"){}});
+ var g=el("div",{class:"tiles"});g.appendChild(tile(money(profit),"Profit / loss",profit>0?"pos":(profit<0?"neg":"")));g.appendChild(tile(w+"-"+l,"Record"));g.appendChild(tile(staked?(100*profit/staked).toFixed(1)+"%":"--","Return on money risked"));v.appendChild(g);
+ if(!BETS.length){v.appendChild(el("div",{class:"empty",text:"No bets yet. Tap Add to My Bets on any pick, or type one in. Your bets are saved only in this browser."}));return;}
+ BETS.forEach(function(b){var row=el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"grow"},[el("b",{text:b.d}),el("div",{class:"meta",text:money(b.stake)+" at "+(b.odds>0?"+":"")+b.odds+" | wins "+money(payout(b.stake,b.odds))})]),
+  el("div",{},[["W","Win"],["L","Loss"],["P","Push"]].map(function(x){var bt=el("button",{class:"btn"+(b.res===x[0]?" pri":""),text:x[1],style:"margin-left:4px"});bt.onclick=function(){b.res=b.res===x[0]?"":x[0];save("ceb_bets",BETS);betsView();};return bt;}).concat([(function(){var bt=el("button",{class:"btn",text:"x","aria-label":"Delete",style:"margin-left:4px"});bt.onclick=function(){BETS=BETS.filter(function(z){return z.id!==b.id;});save("ceb_bets",BETS);betsView();};return bt;})()]))])]);v.appendChild(row);});
+}
+function render(){if(!D)return;if(cur==="ats"||cur==="ou")picksView(cur);else if(cur==="rec")recView();else if(cur==="rules")rulesView();else betsView();}
+(function(){var h=(location.hash||"").slice(1);if(TABS.some(function(t){return t[0]===h;}))cur=h;tabs();
+ fetch("data.json?"+Date.now()).then(function(r){return r.json();}).then(function(d){D=d;var u=new Date(d.updated);document.getElementById("upd").textContent="Updated "+u.toLocaleString([], {weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" | team stats as of "+(d.statsAsOf||"n/a");render();})
+ .catch(function(){document.getElementById("upd").textContent="Could not load today's picks. Refresh in a minute.";});})();
+</script>
+</body>
+</html>

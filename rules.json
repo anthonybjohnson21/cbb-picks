@@ -1,0 +1,505 @@
+[
+ {
+  "id": 0,
+  "kind": "ATS",
+  "atoms": [
+   "line: dog 12+",
+   "team failed to cover last 2",
+   "opponent played last game at home"
+  ],
+  "text": "Bet the team when it is a 12+ point underdog, and it failed to cover in its last 2 games, and its opponent played its last game at home.",
+  "stages": {
+   "discovery": [
+    223,
+    166
+   ],
+   "validation": [
+    316,
+    268
+   ],
+   "test": [
+    244,
+    180
+   ]
+  }
+ },
+ {
+  "id": 1,
+  "kind": "ATS",
+  "atoms": [
+   "line: fav 3-7",
+   "power vs non-power"
+  ],
+  "text": "Bet the team when it is a 3 to 7 point favorite, and it is a power-conference team facing a non-power team.",
+  "stages": {
+   "discovery": [
+    249,
+    168
+   ],
+   "validation": [
+    157,
+    131
+   ],
+   "test": [
+    84,
+    75
+   ]
+  }
+ },
+ {
+  "id": 2,
+  "kind": "ATS",
+  "atoms": [
+   "neutral",
+   "power vs non-power",
+   "opponent covered last game"
+  ],
+  "text": "Bet the team when the game is at a neutral site, and it is a power-conference team facing a non-power team, and its opponent covered the spread in its last game.",
+  "stages": {
+   "discovery": [
+    215,
+    172
+   ],
+   "validation": [
+    172,
+    144
+   ],
+   "test": [
+    106,
+    70
+   ]
+  }
+ },
+ {
+  "id": 3,
+  "kind": "ATS",
+  "atoms": [
+   "line: dog 12+",
+   "opponent played last game at home",
+   "month: Feb"
+  ],
+  "text": "Bet the team when it is a 12+ point underdog, and its opponent played its last game at home, and the game is in February.",
+  "stages": {
+   "discovery": [
+    208,
+    161
+   ],
+   "validation": [
+    217,
+    175
+   ],
+   "test": [
+    116,
+    94
+   ]
+  }
+ },
+ {
+  "id": 4,
+  "kind": "ATS",
+  "atoms": [
+   "team won last by 15+",
+   "team last game went Under by 10+",
+   "opponent top-quarter defense"
+  ],
+  "text": "Bet the team when it won its last game by 15 or more, and it saw its last game go Under the total by 10 or more, and its opponent has a top-quarter defense.",
+  "stages": {
+   "discovery": [
+    325,
+    257
+   ],
+   "validation": [
+    303,
+    250
+   ],
+   "test": [
+    212,
+    186
+   ]
+  }
+ },
+ {
+  "id": 5,
+  "kind": "ATS",
+  "atoms": [
+   "line: dog 12+",
+   "team lost last by 15+",
+   "late season (20+ games)"
+  ],
+  "text": "Bet the team when it is a 12+ point underdog, and it lost its last game by 15 or more, and it has already played 20 or more games.",
+  "stages": {
+   "discovery": [
+    164,
+    133
+   ],
+   "validation": [
+    163,
+    127
+   ],
+   "test": [
+    121,
+    96
+   ]
+  }
+ },
+ {
+  "id": 6,
+  "kind": "ATS",
+  "atoms": [
+   "line: dog 7-12",
+   "opponent failed to cover last 2",
+   "team bottom-quarter defense"
+  ],
+  "text": "Bet the team when it is a 7 to 12 point underdog, and its opponent failed to cover in its last 2 games, and its defense is in the bottom quarter of the country.",
+  "stages": {
+   "discovery": [
+    168,
+    126
+   ],
+   "validation": [
+    236,
+    197
+   ],
+   "test": [
+    151,
+    127
+   ]
+  }
+ },
+ {
+  "id": 7,
+  "kind": "ATS",
+  "atoms": [
+   "neutral",
+   "line: fav 3-7",
+   "opponent few turnovers (top quarter)"
+  ],
+  "text": "Bet the team when the game is at a neutral site, and it is a 3 to 7 point favorite, and its opponent is among the quarter of teams that turn the ball over least.",
+  "stages": {
+   "discovery": [
+    220,
+    167
+   ],
+   "validation": [
+    166,
+    138
+   ],
+   "test": [
+    142,
+    127
+   ]
+  }
+ },
+ {
+  "id": 8,
+  "kind": "ATS",
+  "atoms": [
+   "power vs non-power",
+   "team lost last game",
+   "opponent lost last game"
+  ],
+  "text": "Bet the team when it is a power-conference team facing a non-power team, and it lost its last game, and its opponent lost its last game.",
+  "stages": {
+   "discovery": [
+    254,
+    204
+   ],
+   "validation": [
+    218,
+    180
+   ],
+   "test": [
+    153,
+    133
+   ]
+  }
+ },
+ {
+  "id": 9,
+  "kind": "ATS",
+  "atoms": [
+   "team covered last 2",
+   "team last game went Under by 10+",
+   "opponent top-quarter defense"
+  ],
+  "text": "Bet the team when it covered the spread in its last 2 games, and it saw its last game go Under the total by 10 or more, and its opponent has a top-quarter defense.",
+  "stages": {
+   "discovery": [
+    440,
+    365
+   ],
+   "validation": [
+    430,
+    369
+   ],
+   "test": [
+    261,
+    231
+   ]
+  }
+ },
+ {
+  "id": 10,
+  "kind": "ATS",
+  "atoms": [
+   "line: dog 12+",
+   "team bottom-quarter defense",
+   "opponent slow pace (bottom 100)"
+  ],
+  "text": "Bet the team when it is a 12+ point underdog, and its defense is in the bottom quarter of the country, and its opponent plays at one of the 100 slowest paces.",
+  "stages": {
+   "discovery": [
+    174,
+    145
+   ],
+   "validation": [
+    291,
+    240
+   ],
+   "test": [
+    206,
+    173
+   ]
+  }
+ },
+ {
+  "id": 11,
+  "kind": "ATS",
+  "atoms": [
+   "neutral",
+   "power vs non-power",
+   "team failed to cover last game"
+  ],
+  "text": "Bet the team when the game is at a neutral site, and it is a power-conference team facing a non-power team, and it failed to cover in its last game.",
+  "stages": {
+   "discovery": [
+    200,
+    166
+   ],
+   "validation": [
+    165,
+    126
+   ],
+   "test": [
+    96,
+    85
+   ]
+  }
+ },
+ {
+  "id": 12,
+  "kind": "ATS",
+  "atoms": [
+   "non-conf game",
+   "team lost last 2",
+   "opponent lost last by 15+"
+  ],
+  "text": "Bet the team when the game is a non-conference game, and it lost its last 2 games, and its opponent lost its last game by 15 or more.",
+  "stages": {
+   "discovery": [
+    216,
+    177
+   ],
+   "validation": [
+    319,
+    272
+   ],
+   "test": [
+    261,
+    225
+   ]
+  }
+ },
+ {
+  "id": 13,
+  "kind": "ATS",
+  "atoms": [
+   "line: dog under 3",
+   "team won last by 15+",
+   "opponent played last game away"
+  ],
+  "text": "Bet the team when it is an underdog of less than 3 points, and it won its last game by 15 or more, and its opponent played its last game on the road.",
+  "stages": {
+   "discovery": [
+    196,
+    159
+   ],
+   "validation": [
+    231,
+    199
+   ],
+   "test": [
+    177,
+    147
+   ]
+  }
+ },
+ {
+  "id": 14,
+  "kind": "ATS",
+  "atoms": [
+   "team failed to cover last 2",
+   "team last game went Under by 10+",
+   "month: Dec"
+  ],
+  "text": "Bet the team when it failed to cover in its last 2 games, and it saw its last game go Under the total by 10 or more, and the game is in December.",
+  "stages": {
+   "discovery": [
+    140,
+    116
+   ],
+   "validation": [
+    288,
+    245
+   ],
+   "test": [
+    174,
+    146
+   ]
+  }
+ },
+ {
+  "id": 15,
+  "kind": "ATS",
+  "atoms": [
+   "line: dog 12+",
+   "total 137-146",
+   "opponent slow pace (bottom 100)"
+  ],
+  "text": "Bet the team when it is a 12+ point underdog, and the game total is 137 to 146, and its opponent plays at one of the 100 slowest paces.",
+  "stages": {
+   "discovery": [
+    143,
+    118
+   ],
+   "validation": [
+    203,
+    173
+   ],
+   "test": [
+    206,
+    172
+   ]
+  }
+ },
+ {
+  "id": 16,
+  "kind": "ATS",
+  "atoms": [
+   "line: dog 12+",
+   "opponent covered last game",
+   "opponent rest 2 days or less"
+  ],
+  "text": "Bet the team when it is a 12+ point underdog, and its opponent covered the spread in its last game, and its opponent had 2 days of rest or less.",
+  "stages": {
+   "discovery": [
+    170,
+    140
+   ],
+   "validation": [
+    201,
+    164
+   ],
+   "test": [
+    63,
+    56
+   ]
+  }
+ },
+ {
+  "id": 17,
+  "kind": "ATS",
+  "atoms": [
+   "home",
+   "team ATS 30% or less last 10",
+   "opponent ATS 70%+ last 10"
+  ],
+  "text": "Bet the team when it is the home team, and it covered 30% or fewer of its last 10, and its opponent covered 70% or more of its last 10.",
+  "stages": {
+   "discovery": [
+    155,
+    124
+   ],
+   "validation": [
+    222,
+    193
+   ],
+   "test": [
+    99,
+    87
+   ]
+  }
+ },
+ {
+  "id": 18,
+  "kind": "Under",
+  "atoms": [
+   "non-conf game",
+   "both slow (bottom 120)",
+   "early season (<6 games)"
+  ],
+  "text": "Bet the Under when the game is a non-conference game, and both teams play at a slow pace (among the 120 slowest in the country), and at least one team has played fewer than 6 games.",
+  "stages": {
+   "discovery": [
+    161,
+    121
+   ],
+   "validation": [
+    244,
+    193
+   ],
+   "test": [
+    203,
+    170
+   ]
+  }
+ },
+ {
+  "id": 19,
+  "kind": "Under",
+  "atoms": [
+   "neutral site",
+   "neither power",
+   "last games combined Under by 20+"
+  ],
+  "text": "Bet the Under when the game is at a neutral site, and neither team is in a power conference, and the two teams' last games finished Under the total by a combined 20 or more.",
+  "stages": {
+   "discovery": [
+    158,
+    131
+   ],
+   "validation": [
+    177,
+    141
+   ],
+   "test": [
+    129,
+    114
+   ]
+  }
+ },
+ {
+  "id": 20,
+  "kind": "Under",
+  "atoms": [
+   "total 137-146",
+   "non-conf game",
+   "both power"
+  ],
+  "text": "Bet the Under when the game total is 137 to 146, and the game is a non-conference game, and both teams are in power conferences.",
+  "stages": {
+   "discovery": [
+    160,
+    131
+   ],
+   "validation": [
+    150,
+    128
+   ],
+   "test": [
+    93,
+    84
+   ]
+  }
+ }
+]

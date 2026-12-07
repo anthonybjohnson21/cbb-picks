@@ -1,0 +1,297 @@
+"""Core engine: fetch data, build features, match rules, make picks, grade picks."""
+import json, os, time, urllib.request, urllib.parse
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+import numpy as np, pandas as pd
+
+BASE = "https://api.collegebasketballdata.com"
+HERE = Path(__file__).resolve().parent
+POWER = {'ACC', 'Big Ten', 'Big 12', 'SEC', 'Big East', 'Pac-12'}
+RULES = json.load(open(HERE / 'rules.json'))
+GAME_KEYS = ['id', 'season', 'status', 'startDate', 'homeTeam', 'awayTeam', 'homeConference', 'awayConference',
+             'homePoints', 'awayPoints', 'neutralSite', 'conferenceGame']
+
+
+def season_for(now):
+    return now.year + 1 if now.month >= 10 else now.year
+
+
+def season_start(season):
+    return date(season - 1, 11, 1)
+
+
+# ------------------------------------------------------------------ fetching
+def api_get(endpoint, key, params, tries=4):
+    url = f"{BASE}/{endpoint}?{urllib.parse.urlencode(params)}"
+    for k in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json", "User-Agent": "cbb-picks"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.load(r)
+        except Exception:
+            if k == tries - 1:
+                raise
+            time.sleep(5 * (k + 1))
+
+
+def compact_line(x):
+    """One row from /lines -> small dict (average over books, same as the research)."""
+    L = x.get('lines') or []
+    def avg(k):
+        v = [i[k] for i in L if i.get(k) is not None]
+        return float(np.mean(v)) if v else None
+    ml = [(i['homeMoneyline'], i['awayMoneyline']) for i in L if i.get('homeMoneyline') is not None and i.get('awayMoneyline') is not None]
+    return dict(gameId=x['gameId'], spread=avg('spread'), total=avg('overUnder'), hml=ml[0][0] if ml else None, aml=ml[0][1] if ml else None, nbooks=len(L))
+
+
+def compact_stats(rows):
+    out = []
+    for r in rows:
+        if r.get('conference') is None:
+            continue
+        try:
+            out.append(dict(team=r['team'], games=r['games'], pace=r['pace'], fgp=r['teamStats']['fieldGoals']['pct'],
+                            dfgp=r['opponentStats']['fieldGoals']['pct'], oefg=r['opponentStats']['fourFactors']['effectiveFieldGoalPct'],
+                            to=r['teamStats']['fourFactors']['turnoverRatio']))
+        except Exception:
+            continue
+    return out
+
+
+def fetch_update(state, key, now):
+    """Adds new/changed games+lines (and the newest Sunday stats) to the saved state."""
+    season = season_for(now); today = now.date()
+    first = not state['games']
+    start = season_start(season) if first else max(season_start(season), today - timedelta(days=12))
+    last = today + timedelta(days=3)
+    games = {g['id']: g for g in state['games']}
+    lines = {int(k): v for k, v in state['lines'].items()}
+    while start <= last:
+        stop = min(start + timedelta(days=13), last)
+        w = {"startDateRange": f"{start}T00:00:00Z", "endDateRange": f"{stop}T23:59:59Z"}
+        print(f"  games+lines {start} to {stop}")
+        for r in api_get("games", key, w):
+            games[r['id']] = {k: r.get(k) for k in GAME_KEYS}
+        time.sleep(0.5)
+        for r in api_get("lines", key, w):
+            c = compact_line(r)
+            if c['spread'] is not None or c['total'] is not None:
+                lines[c['gameId']] = c
+        time.sleep(0.5)
+        start = stop + timedelta(days=1)
+    sunday = today - timedelta(days=(today.weekday() + 1) % 7)
+    if state['stats'].get('asOf') != str(sunday):
+        print(f"  team stats through {sunday}")
+        rows = api_get("stats/team/season", key, {"season": season, "seasonType": "regular",
+                       "startDateRange": f"{season_start(season)}T00:00:00Z", "endDateRange": f"{sunday}T23:59:59Z"})
+        c = compact_stats(rows)
+        if c:
+            state['stats'] = dict(asOf=str(sunday), rows=c)
+    state['games'] = list(games.values()); state['lines'] = {str(k): v for k, v in lines.items()}
+    return state
+
+
+# ------------------------------------------------------------------ building the table
+def build_G(state, now):
+    season = season_for(now)
+    G = pd.DataFrame(state['games'])
+    G['t'] = pd.to_datetime(G.startDate, utc=True)
+    G = G[G.season == season].drop_duplicates('id')
+    Ln = pd.DataFrame(list(state['lines'].values()), columns=['gameId', 'spread', 'total', 'hml', 'aml', 'nbooks']).rename(columns={'gameId': 'id'})
+    G = G.merge(Ln.drop_duplicates('id'), on='id', how='left')
+    nowt = pd.Timestamp(now)
+    G['upcoming'] = (G.status == 'scheduled') & (G.t > nowt - pd.Timedelta(hours=36)) & (G.spread.notna() | G.total.notna())
+    G = G[((G.status == 'final') & G.homePoints.notna()) | G.upcoming].copy()
+    G['neutral'] = G.neutralSite.fillna(False).astype(bool); G['conf'] = G.conferenceGame.fillna(False).astype(bool)
+    G['m'] = G.homePoints - G.awayPoints; G['tot'] = G.homePoints + G.awayPoints
+    T = pd.DataFrame(state['stats'].get('rows', []))
+    cols = ('sg', 'pace_rank', 'pace_rank_fast', 'fgp', 'dfgp', 'def', 'to_p')
+    if len(T):
+        T = T.rename(columns={'games': 'sg'})
+        T['pace_rank'] = T.pace.rank(method='min'); T['pace_rank_fast'] = len(T) + 1 - T.pace_rank
+        T['def'] = T.oefg.rank(pct=True); T['to_p'] = T.to.rank(pct=True)
+    for side, col in (('h', 'homeTeam'), ('a', 'awayTeam')):
+        if len(T):
+            X = T[['team'] + list(cols)].rename(columns={c: f'{side}_{c}' for c in cols}).rename(columns={'team': col})
+            G = G.merge(X, on=col, how='left')
+        else:
+            for c in cols: G[f'{side}_{c}'] = np.nan
+        for c in cols: G.loc[~G.upcoming, f'{side}_{c}'] = np.nan
+    G = G.sort_values(['t', 'id']).reset_index(drop=True); G['ov'] = G.tot - G.total
+    Lg = pd.concat([pd.DataFrame(dict(id=G.id, t=G.t, season=G.season, team=G.homeTeam, ov=G.ov)),
+                    pd.DataFrame(dict(id=G.id, t=G.t, season=G.season, team=G.awayTeam, ov=G.ov))]).sort_values(['team', 't', 'id'])
+    gg = Lg.groupby(['team', 'season']); Lg['gno'] = gg.cumcount(); Lg['last_ov'] = gg.ov.shift(1)
+    Lg['rest'] = (Lg.groupby('team').t.diff().dt.total_seconds() / 86400).where(Lg.gno >= 1)
+    for side, col in (('h', 'homeTeam'), ('a', 'awayTeam')):
+        X = Lg[['id', 'team', 'last_ov', 'rest']].rename(columns={'team': col, 'last_ov': side + '_last_ov', 'rest': side + '_rest'})
+        G = G.merge(X, on=['id', col], how='left')
+    return G
+
+
+# ------------------------------------------------------------------ features (same definitions as the research)
+def side_rows(G):
+    G = G.copy()
+    G['cover_h'] = np.sign(G.m + G.spread)
+    def side(df, home):
+        p = 'home' if home else 'away'; o = 'away' if home else 'home'; s1 = 'h' if home else 'a'; s2 = 'a' if home else 'h'
+        return pd.DataFrame(dict(id=df.id, t=df.t, season=df.season, team=df[p + 'Team'], opp=df[o + 'Team'], home=int(home),
+            margin=(df.m if home else -df.m), cover=(df.cover_h if home else -df.cover_h), ov=(df.tot - df.total),
+            conf=df[p + 'Conference'], oconf=df[o + 'Conference'], tl=(df.spread if home else -df.spread), total=df.total,
+            neutral=df.neutral, confgame=df.conf, sd_def=df[s1 + '_def'], sd_to=df[s1 + '_to_p'], sd_pr=df[s1 + '_pace_rank'], sd_pf=df[s1 + '_pace_rank_fast'],
+            od_def=df[s2 + '_def'], od_to=df[s2 + '_to_p'], od_pr=df[s2 + '_pace_rank'], od_pf=df[s2 + '_pace_rank_fast'],
+            win=((df.m > 0) if home else (df.m < 0)).astype(float).where(df.m.notna())))
+    L = pd.concat([side(G, True), side(G, False)]).sort_values(['team', 't', 'id']).reset_index(drop=True)
+    g = L.groupby('team'); gs = L.groupby(['team', 'season'])
+    L['gno'] = gs.cumcount()
+    def prev(col, k=1): return g[col].shift(k).where(L.gno >= k)
+    L['last_margin'] = prev('margin'); L['last_cover'] = prev('cover'); L['last2_cover'] = prev('cover', 2)
+    L['last_home'] = prev('home'); L['last_ov'] = prev('ov')
+    L['w1'] = prev('win'); L['w2'] = prev('win', 2); L['w3'] = prev('win', 3)
+    L['rest'] = (g.t.diff().dt.total_seconds() / 86400).where(L.gno >= 1)
+    cv = L.cover.where(L.cover != 0)
+    L['cov10'] = cv.groupby([L.team, L.season]).transform(lambda s: (s.shift(1) > 0).astype(float).where(s.shift(1).notna()).rolling(10, min_periods=8).mean())
+    FE = ['last_margin', 'last_cover', 'last2_cover', 'last_home', 'last_ov', 'w1', 'w2', 'w3', 'rest', 'cov10', 'gno']
+    M = L.set_index(['id', 'team'])[FE]
+    S = L[L.tl.notna()].copy()
+    T = M.reindex(list(zip(S.id, S.team))); O = M.reindex(list(zip(S.id, S.opp)))
+    for f in FE:
+        S['t_' + f] = T[f].values; S['o_' + f] = O[f].values
+    S['power'] = S.conf.isin(POWER); S['opower'] = S.oconf.isin(POWER); S['month'] = S.t.dt.month
+    return S.reset_index(drop=True)
+
+
+def atoms_side(S):
+    A = {}; A['home'] = S.home == 1; A['road'] = (S.home == 0) & (~S.neutral); A['neutral'] = S.neutral
+    A['conf game'] = S.confgame; A['non-conf game'] = ~S.confgame
+    tl = S.tl
+    for n, m in [('fav 12+', tl <= -12), ('fav 7-12', (tl > -12) & (tl <= -7)), ('fav 3-7', (tl > -7) & (tl <= -3)), ('fav under 3', (tl > -3) & (tl < 0)),
+                 ('dog under 3', (tl >= 0) & (tl < 3)), ('dog 3-7', (tl >= 3) & (tl < 7)), ('dog 7-12', (tl >= 7) & (tl < 12)), ('dog 12+', tl >= 12)]: A['line: ' + n] = m
+    tt = S.total
+    for n, m in [('total under 128', tt < 128), ('total 128-137', (tt >= 128) & (tt < 137)), ('total 137-146', (tt >= 137) & (tt < 146)), ('total 146-155', (tt >= 146) & (tt < 155)), ('total 155+', tt >= 155)]: A[n] = m
+    A['power vs power'] = S.power & S.opower; A['power vs non-power'] = S.power & ~S.opower; A['non-power vs power'] = ~S.power & S.opower; A['non-power vs non-power'] = ~S.power & ~S.opower
+    for pre, who in (('t_', 'team'), ('o_', 'opponent')):
+        A[f'{who} won last game'] = S[pre + 'w1'] == 1; A[f'{who} lost last game'] = S[pre + 'w1'] == 0
+        A[f'{who} won last 3'] = (S[pre + 'w1'] == 1) & (S[pre + 'w2'] == 1) & (S[pre + 'w3'] == 1)
+        A[f'{who} lost last 2'] = (S[pre + 'w1'] == 0) & (S[pre + 'w2'] == 0)
+        A[f'{who} won last by 15+'] = S[pre + 'last_margin'] >= 15; A[f'{who} lost last by 15+'] = S[pre + 'last_margin'] <= -15
+        A[f'{who} covered last game'] = S[pre + 'last_cover'] > 0; A[f'{who} failed to cover last game'] = S[pre + 'last_cover'] < 0
+        A[f'{who} covered last 2'] = (S[pre + 'last_cover'] > 0) & (S[pre + 'last2_cover'] > 0); A[f'{who} failed to cover last 2'] = (S[pre + 'last_cover'] < 0) & (S[pre + 'last2_cover'] < 0)
+        A[f'{who} ATS 70%+ last 10'] = S[pre + 'cov10'] >= .7; A[f'{who} ATS 30% or less last 10'] = S[pre + 'cov10'] <= .3
+        A[f'{who} rest 2 days or less'] = S[pre + 'rest'] <= 2; A[f'{who} rest 5+ days'] = S[pre + 'rest'] >= 5
+        A[f'{who} played last game away'] = S[pre + 'last_home'] == 0; A[f'{who} played last game at home'] = S[pre + 'last_home'] == 1
+        A[f'{who} last game went Over by 10+'] = S[pre + 'last_ov'] >= 10; A[f'{who} last game went Under by 10+'] = S[pre + 'last_ov'] <= -10
+    A['team top-quarter defense'] = S.sd_def <= .25; A['opponent top-quarter defense'] = S.od_def <= .25
+    A['team bottom-quarter defense'] = S.sd_def >= .75; A['opponent bottom-quarter defense'] = S.od_def >= .75
+    A['team few turnovers (top quarter)'] = S.sd_to <= .25; A['opponent few turnovers (top quarter)'] = S.od_to <= .25
+    A['team fast pace (top 100)'] = S.sd_pf <= 100; A['team slow pace (bottom 100)'] = S.sd_pr <= 100
+    A['opponent fast pace (top 100)'] = S.od_pf <= 100; A['opponent slow pace (bottom 100)'] = S.od_pr <= 100
+    A['early season (<6 games)'] = S.t_gno < 6; A['late season (20+ games)'] = S.t_gno >= 20
+    for n, mm in [('Nov', [11]), ('Dec', [12]), ('Jan', [1]), ('Feb', [2]), ('Mar', [3, 4])]: A['month: ' + n] = S.month.isin(mm)
+    return pd.DataFrame({k: v.fillna(False).astype(bool) for k, v in A.items()})
+
+
+def atoms_game(H):
+    A = {}; tt = H.total
+    for n, m in [('total under 128', tt < 128), ('total 128-137', (tt >= 128) & (tt < 137)), ('total 137-146', (tt >= 137) & (tt < 146)), ('total 146-155', (tt >= 146) & (tt < 155)), ('total 155+', tt >= 155)]: A[n] = m
+    A['conf game'] = H.conf; A['non-conf game'] = ~H.conf; A['neutral site'] = H.neutral
+    sp = H.spread.abs()
+    A['close line (under 4)'] = sp < 4; A['mid line (4-9)'] = (sp >= 4) & (sp < 9); A['big line (9+)'] = sp >= 9
+    hp = H.homeConference.isin(POWER); ap = H.awayConference.isin(POWER)
+    A['both power'] = hp & ap; A['neither power'] = ~hp & ~ap; A['one power'] = hp ^ ap
+    A['both fast (top 120)'] = (H.h_pace_rank_fast <= 120) & (H.a_pace_rank_fast <= 120); A['both slow (bottom 120)'] = (H.h_pace_rank <= 120) & (H.a_pace_rank <= 120)
+    A['fast vs slow'] = ((H.h_pace_rank_fast <= 120) & (H.a_pace_rank <= 120)) | ((H.a_pace_rank_fast <= 120) & (H.h_pace_rank <= 120))
+    A['both allow 46%+ shooting'] = (H.h_dfgp >= 46) & (H.a_dfgp >= 46); A['both allow under 42% shooting'] = (H.h_dfgp < 42) & (H.a_dfgp < 42)
+    A['both last games Over'] = (H.h_last_ov > 0) & (H.a_last_ov > 0); A['both last games Under'] = (H.h_last_ov < 0) & (H.a_last_ov < 0)
+    A['last games combined Over by 20+'] = (H.h_last_ov + H.a_last_ov) >= 20; A['last games combined Under by 20+'] = (H.h_last_ov + H.a_last_ov) <= -20
+    A['either on 2 days rest or less'] = (H.h_rest <= 2) | (H.a_rest <= 2); A['both rested 5+ days'] = (H.h_rest >= 5) & (H.a_rest >= 5)
+    A['early season (<6 games)'] = (H.h_sg < 6) | (H.a_sg < 6)
+    mo = H.t.dt.month
+    for n, mm in [('Nov', [11]), ('Dec', [12]), ('Jan', [1]), ('Feb', [2]), ('Mar', [3, 4])]: A['month: ' + n] = mo.isin(mm)
+    return pd.DataFrame({k: v.fillna(False).astype(bool) for k, v in A.items()})
+
+
+# ------------------------------------------------------------------ picks
+def rule_card(r):
+    a, b, c = r['stages']['discovery'], r['stages']['validation'], r['stages']['test']
+    return dict(id=r['id'], text=r['text'], rec=f"{c[0]}-{c[1]}", pct=round(100 * c[0] / (c[0] + c[1]), 1),
+                allrec=f"{a[0] + b[0] + c[0]}-{a[1] + b[1] + c[1]}")
+
+
+TIER = {1: (5, 'Games matching 1 of these rules won 53.8% over 10,506 past bets.'),
+        2: (7, 'Games matching 2 rules won 57.6% over 2,312 past bets.'),
+        3: (8, 'Games matching 3 or more rules won 59.5% over 697 past bets.')}
+
+
+def make_picks(G):
+    S = side_rows(G); H = G[G.total.notna()].copy().reset_index(drop=True)
+    AS = atoms_side(S); AG = atoms_game(H)
+    up_ids = set(G[G.upcoming].id)
+    ats = [r for r in RULES if r['kind'] == 'ATS']; unders = [r for r in RULES if r['kind'] == 'Under']
+    inup = S.id.isin(up_ids).values
+    hit = {}
+    for r in ats:
+        m = inup.copy()
+        for n in r['atoms']: m &= AS[n].values
+        for j in np.where(m)[0]: hit.setdefault(j, []).append(r)
+    byid = {}
+    for j, rs in hit.items(): byid.setdefault(int(S.id[j]), []).append((j, rs))
+    gi = G.set_index('id'); picks = []
+    def common(g):
+        return dict(matchup=f"{g.awayTeam} at {g.homeTeam}" + (' (neutral site)' if g.neutral else ''), conf=g.homeConference or 'Other',
+                    date=str(g.t.tz_convert('America/New_York').date()), tip=g.t.isoformat())
+    for gid, items in byid.items():
+        if len(items) > 1: continue                      # both sides flagged: skip the game
+        j, rs = items[0]; g = gi.loc[gid]; side = S.loc[j]; n = min(len(rs), 3); sc, hist = TIER[n]
+        tl = float(side.tl); line = 'PK' if tl == 0 else f"{tl:+g}"
+        picks.append(dict(kind='ats', id=int(gid), pick=f"{side.team} {line}", team=side.team, pickconf=side.conf if isinstance(side.conf, str) else 'Other',
+                          line=tl, score=sc, n=len(rs), hist=hist, rules=[rule_card(r) for r in rs], **common(g)))
+    inupH = H.id.isin(up_ids).values
+    for r in unders:
+        m = inupH.copy()
+        for n in r['atoms']: m &= AG[n].values
+        for j in np.where(m)[0]:
+            g = H.loc[j]; ex = next((p for p in picks if p['kind'] == 'ou' and p['id'] == int(g.id)), None)
+            if ex: ex['rules'].append(rule_card(r)); ex['n'] += 1
+            else:
+                picks.append(dict(kind='ou', id=int(g.id), pick=f"Under {g.total:g}", team='', pickconf=g.homeConference or 'Other', line=float(g.total), score=5, n=1,
+                                  hist='These Under rules won 54.0% to 55.7% over the past 15 seasons.', rules=[rule_card(r)], **common(g)))
+    for p in picks:
+        if p['kind'] == 'ou':
+            p['score'] = {1: 5, 2: 7}.get(p['n'], 8)
+    picks.sort(key=lambda p: (-p['score'], -p['n'], -float(np.mean([r['pct'] for r in p['rules']]))))
+    return picks, len(up_ids)
+
+
+# ------------------------------------------------------------------ the running record
+def update_log(log, picks, G, now):
+    have = {(e['id'], e['kind']) for e in log}
+    for p in picks:
+        if (p['id'], p['kind']) not in have:
+            log.append(dict(id=p['id'], kind=p['kind'], pick=p['pick'], team=p['team'], line=p['line'], matchup=p['matchup'], date=p['date'], tip=p['tip'],
+                            score=p['score'], n=p['n'], seen=now.isoformat(), result=None))
+    gi = G.drop_duplicates('id').set_index('id')
+    for e in log:
+        if e['result'] is not None: continue
+        if e['id'] in gi.index and gi.loc[e['id'], 'status'] == 'final' and pd.notna(gi.loc[e['id'], 'homePoints']):
+            g = gi.loc[e['id']]
+            if e['kind'] == 'ats':
+                mg = (g.m if e['team'] == g.homeTeam else -g.m); v = mg + e['line']
+            else:
+                v = e['line'] - g.tot
+            e['result'] = 'W' if v > 0 else ('L' if v < 0 else 'P')
+            e['final'] = f"{g.awayTeam} {int(g.awayPoints)}, {g.homeTeam} {int(g.homePoints)}"
+        elif (now - datetime.fromisoformat(e['tip'])).days >= 10:
+            e['result'] = 'V'        # never finished (postponed or cancelled): not counted
+    return log
+
+
+def record(log):
+    def tally(es):
+        w = sum(e['result'] == 'W' for e in es); l = sum(e['result'] == 'L' for e in es); p = sum(e['result'] == 'P' for e in es)
+        return dict(w=w, l=l, p=p, pct=round(100 * w / (w + l), 1) if w + l else None, units=round(w * 100 / 110 - l, 2))
+    done = [e for e in log if e['result'] in ('W', 'L', 'P')]
+    out = dict(all=tally(done), pending=sum(e['result'] is None for e in log))
+    for k in ('ats', 'ou'): out[k] = tally([e for e in done if e['kind'] == k])
+    out['tier'] = {str(t): tally([e for e in done if min(e['n'], 3) == t]) for t in (1, 2, 3)}
+    out['strong'] = tally([e for e in done if e['score'] >= 7])
+    return out
