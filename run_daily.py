@@ -5,7 +5,7 @@ import argparse, json, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import core, trends
+import core, trends, checks
 import pandas as pd
 
 ap = argparse.ArgumentParser()
@@ -19,20 +19,20 @@ def load(p, default):
     return json.load(open(p)) if Path(p).exists() else default
 state = dict(games=load(root / 'games.json', []), lines=load(root / 'lines.json', {}), stats=load(root / 'stats.json', {}))
 
+def stop(title, lines):
+    open(root / 'notify.md', 'w').write(f"# {title}\n\n" + "\n".join(f"- {x}" for x in lines) + "\n\nNothing was saved from this run, so your record and picks are unchanged. The next scheduled run will try again.\n")
+    print(title); [print(' -', x) for x in lines]; sys.exit(0)
+
 if not a.no_fetch:
     key = os.environ.get('CBBD_API_KEY', '').strip()
     if key.lower().startswith('bearer '): key = key[7:].strip()
     if not key:
         sys.exit('No API key found. In GitHub: Settings > Secrets and variables > Actions > New repository secret named CBBD_API_KEY.')
-    print('Fetching...'); state = core.fetch_update(state, key, now)
-    json.dump(state['games'], open(root / 'games.json', 'w'), separators=(',', ':'))
-    json.dump(state['lines'], open(root / 'lines.json', 'w'), separators=(',', ':'))
-    json.dump(state['stats'], open(root / 'stats.json', 'w'), separators=(',', ':'))
-
-if not a.no_fetch and state['stats'].get('rows'):            # keep every Sunday's team stats so rules can be re-tested later
-    sh = load(root / 'stats_history.json', [])
-    if state['stats']['asOf'] not in {x['asOf'] for x in sh}:
-        sh.append(state['stats']); json.dump(sh, open(root / 'stats_history.json', 'w'), separators=(',', ':'))
+    print('Fetching...')
+    try:
+        state = core.fetch_update(state, key, now)
+    except Exception as ex:
+        stop('Data check FAILED: could not download data', [f"The data service did not respond correctly ({type(ex).__name__}). If this keeps happening, check that your API key is still valid and that you have not used up your request limit."])
 
 if a.mask_future:       # test only: pretend games after "now" have not been played yet
     for g in state['games']:
@@ -45,12 +45,16 @@ if a.mask_future:       # test only: pretend games after "now" have not been pla
 G = core.build_G(state, now)
 rstate = load(root / 'rules_state.json', dict(paused={}, changes=[], lastReview=None))
 picks, checked = core.make_picks(G, set(rstate.get('paused', {})))
+bad = checks.bad_lines(G); picks = [p for p in picks if p['id'] not in bad]      # never log a pick on a broken line
 log = core.update_log(load(root / 'log.json', []), picks, G, now)
+crit, warn, picks = checks.run(state, G, picks, log, now, core.record(log))
+if crit:
+    stop('Data check FAILED: nothing was saved', crit + [f'(warning) {w}' for w in warn])
+notes_monthly = None
 monthly = a.monthly or os.environ.get('MONTHLY', '').lower() == 'true' or os.environ.get('EVENT_SCHEDULE', '') == '45 11 1 * *'
 if monthly:
     rstate, report, events = core.monthly_review(log, rstate, now)
-    open(root / 'notify.md', 'w').write(report + '\n')
-    json.dump(rstate, open(root / 'rules_state.json', 'w'), indent=1)
+    notes_monthly = report + '\n'
     print('Monthly review done:', len(events), 'changes')
 rec = core.record(log)
 cur = G[(~G.upcoming) & (G.status == 'final')]; up = G[G.upcoming].copy()
@@ -70,15 +74,27 @@ for t in trend_list:
 tlog = core.grade_trends(tlog, G)
 tkeys = {(t['id'], t['text']) for t in trend_list}
 trends_recent = [t for t in tlog if t['tip'] > cut and (t['id'], t['text']) not in tkeys]
-json.dump(tlog, open(root / 'trends_log.json', 'w'), separators=(',', ':'))
 teamconf = {}
 for _, g in G.iterrows():
     for tm, cf in ((g.homeTeam, g.homeConference), (g.awayTeam, g.awayConference)):
         if isinstance(cf, str) and tm not in teamconf: teamconf[tm] = cf
 graded = [e for e in log if e['result'] in ('W', 'L', 'P')]
 graded.sort(key=lambda e: e['tip'], reverse=True)
-data = dict(updated=now.isoformat(), statsAsOf=state['stats'].get('asOf'), checked=checked, picks=picks, record=rec, recent=graded[:80],
+health = dict(ok=not warn, checkedAt=now.isoformat(), warnings=warn)
+data = dict(health=health, updated=now.isoformat(), statsAsOf=state['stats'].get('asOf'), checked=checked, picks=picks, record=rec, recent=graded[:80],
             ruleState=dict(paused=rstate.get('paused', {}), changes=rstate.get('changes', [])[-10:], lastReview=rstate.get('lastReview')), trends=trend_list, trendRecord=core.trend_record(tlog), teamConf=teamconf, trendsRecent=trends_recent, yesterday=yest, rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
+# everything passed the checks: now save
+if not a.no_fetch:
+    for name, obj in (('games', state['games']), ('lines', state['lines']), ('stats', state['stats'])):
+        json.dump(obj, open(root / f'{name}.json', 'w'), separators=(',', ':'))
+    if state['stats'].get('rows'):            # keep every Sunday's team stats so rules can be re-tested later
+        sh = load(root / 'stats_history.json', [])
+        if state['stats']['asOf'] not in {x['asOf'] for x in sh}:
+            sh.append(state['stats']); json.dump(sh, open(root / 'stats_history.json', 'w'), separators=(',', ':'))
+json.dump(tlog, open(root / 'trends_log.json', 'w'), separators=(',', ':'))
+if monthly: json.dump(rstate, open(root / 'rules_state.json', 'w'), indent=1)
+notes = [x for x in [notes_monthly, ("## Data check warnings\n\n" + "\n".join('- ' + w for w in warn) + "\n") if (warn and notes_monthly) else None] if x]   # warnings only email with the monthly review; failures email at once
+if notes: open(root / 'notify.md', 'w').write("\n".join(notes))
 json.dump(data, open(root / 'data.json', 'w'), separators=(',', ':'))
 json.dump(log, open(root / 'log.json', 'w'), separators=(',', ':'))
 print(f"{now:%Y-%m-%d %H:%M} UTC | games checked {checked} | picks {len(picks)} (ats {sum(p['kind']=='ats' for p in picks)}, ou {sum(p['kind']=='ou' for p in picks)}) | record {rec['all']} | pending {rec['pending']}")
