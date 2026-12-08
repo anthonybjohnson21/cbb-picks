@@ -55,14 +55,18 @@ yest.sort(key=lambda e: e['tip'], reverse=True)
 tlog = load(root / 'trends_log.json', []); have = {(t['id'], t['text']) for t in tlog}
 for t in trend_list:
     if (t['id'], t['text']) not in have: tlog.append(dict(t, seen=now.isoformat()))
-tlog = [t for t in tlog if t['tip'] > (now - timedelta(days=7)).isoformat()]
+tlog = core.grade_trends(tlog, G)
 tkeys = {(t['id'], t['text']) for t in trend_list}
 trends_recent = [t for t in tlog if t['tip'] > cut and (t['id'], t['text']) not in tkeys]
 json.dump(tlog, open(root / 'trends_log.json', 'w'), separators=(',', ':'))
+teamconf = {}
+for _, g in G.iterrows():
+    for tm, cf in ((g.homeTeam, g.homeConference), (g.awayTeam, g.awayConference)):
+        if isinstance(cf, str) and tm not in teamconf: teamconf[tm] = cf
 graded = [e for e in log if e['result'] in ('W', 'L', 'P')]
 graded.sort(key=lambda e: e['tip'], reverse=True)
 data = dict(updated=now.isoformat(), statsAsOf=state['stats'].get('asOf'), checked=checked, picks=picks, record=rec, recent=graded[:80],
-            trends=trend_list, trendsRecent=trends_recent, yesterday=yest, rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
+            trends=trend_list, trendRecord=core.trend_record(tlog), teamConf=teamconf, trendsRecent=trends_recent, yesterday=yest, rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
 json.dump(data, open(root / 'data.json', 'w'), separators=(',', ':'))
 json.dump(log, open(root / 'log.json', 'w'), separators=(',', ':'))
 print(f"{now:%Y-%m-%d %H:%M} UTC | games checked {checked} | picks {len(picks)} (ats {sum(p['kind']=='ats' for p in picks)}, ou {sum(p['kind']=='ou' for p in picks)}) | record {rec['all']} | pending {rec['pending']}")

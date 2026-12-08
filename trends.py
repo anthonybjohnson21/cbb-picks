@@ -52,7 +52,8 @@ def build(cur, upcoming):
     for g in upcoming.itertuples():
         h, a = g.homeTeam, g.awayTeam; facts = []
         info = dict(id=int(g.id), matchup=f"{a} at {h}" + (' (neutral site)' if g.neutral else ''), date=str(g.t.tz_convert('America/New_York').date()),
-                    tip=g.t.isoformat(), conf=g.homeConference or 'Other')
+                    tip=g.t.isoformat(), conf=g.homeConference or 'Other',
+                    sp=None if pd.isna(g.spread) else float(g.spread), tt=None if pd.isna(g.total) else float(g.total), home=h, away=a)
         # ---- head to head, last 8 meetings
         M = L[(L.team == h) & (L.opp == a)].tail(8)
         if len(M) >= 5:
@@ -61,16 +62,16 @@ def build(cur, upcoming):
                 n = len(o); over = int((o > 0).sum()); under = n - over
                 for k, word in ((over, 'Over'), (under, 'Under')):
                     if k >= max(5, n - 1) and k / n >= .85:
-                        facts.append(dict(cat='h2h', text=f"The total went {word} in {k} of their last {n} meetings (with a posted total).", score=strength(tail(n, k)), kind='ou'))
+                        facts.append(dict(cat='h2h', text=f"The total went {word} in {k} of their last {n} meetings (with a posted total).", score=strength(tail(n, k)), kind='ou', ptype='ou', team='', dir=(1 if word == 'Over' else -1)))
             for team, sign in ((h, 1), (a, -1)):
                 cv = M['cov'].dropna() * sign; cv = cv[cv != 0]
                 if len(cv) >= 5:
                     n = len(cv); k = int((cv > 0).sum())
                     if k >= max(5, n - 1) and k / n >= .85:
-                        facts.append(dict(cat='h2h', text=f"{team} covered the spread in {k} of the last {n} meetings.", score=strength(tail(n, k)), kind='ats'))
+                        facts.append(dict(cat='h2h', text=f"{team} covered the spread in {k} of the last {n} meetings.", score=strength(tail(n, k)), kind='ats', ptype='ats', team=team, dir=1))
             su = list((M.su * 1).values); k, last = run_length(su)       # from the home team's side
             if k >= 5:
-                w = h if last > 0 else a; facts.append(dict(cat='h2h', text=f"{w} has won the last {k} meetings in a row.", score=strength(0.5 ** k), kind='su'))
+                w = h if last > 0 else a; facts.append(dict(cat='h2h', text=f"{w} has won the last {k} meetings in a row.", score=strength(0.5 ** k), kind='su', ptype='su', team=w, dir=1))
         # ---- team streaks
         for team in (h, a):
             T = byteam.get(team)
@@ -79,10 +80,10 @@ def build(cur, upcoming):
             for col, pos, neg, kind in (('cov', 'has covered the spread', 'has failed to cover the spread', 'ats'), ('ov', 'has seen the total go Over', 'has seen the total go Under', 'ou')):
                 k, last = run_length(list(T[col].values))
                 if k >= 6:
-                    facts.append(dict(cat='streak', text=f"{team} {pos if last > 0 else neg} in {k} straight games.", score=strength(0.5 ** k), kind=kind))
+                    facts.append(dict(cat='streak', text=f"{team} {pos if last > 0 else neg} in {k} straight games.", score=strength(0.5 ** k), kind=kind, ptype=kind, team=(team if kind == 'ats' else ''), dir=(1 if last > 0 else -1)))
             k, last = run_length(list(T.su.values))
             if k >= 8:
-                facts.append(dict(cat='streak', text=f"{team} has {'won' if last > 0 else 'lost'} {k} games in a row.", score=strength(0.5 ** k), kind='su'))
+                facts.append(dict(cat='streak', text=f"{team} has {'won' if last > 0 else 'lost'} {k} games in a row.", score=strength(0.5 ** k), kind='su', ptype='su', team=team, dir=(1 if last > 0 else -1)))
         for f in facts: out.append(dict(info, **f))
     out.sort(key=lambda f: (-f['score'], f['date']))
     return out

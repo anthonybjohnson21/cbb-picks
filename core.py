@@ -309,3 +309,34 @@ def record(log):
     out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
     out['byrule'] = {str(r['id']): tally([e for e in done if r['id'] in e.get('rules', [])]) for r in RULES}
     return out
+
+
+def grade_trends(tlog, G):
+    """A trend 'held' if it continued in the next game (same team covers / same direction on the total / same team wins)."""
+    gi = G.drop_duplicates('id').set_index('id')
+    for t in tlog:
+        if t.get('result') is not None or 'ptype' not in t: continue
+        if t['id'] in gi.index and gi.loc[t['id'], 'status'] == 'final' and pd.notna(gi.loc[t['id'], 'homePoints']):
+            g = gi.loc[t['id']]; home = t['team'] == g.homeTeam
+            if t['ptype'] == 'ou':
+                v = (g.tot - t['tt']) if t.get('tt') is not None else None
+            elif t['ptype'] == 'ats':
+                v = ((g.m + t['sp']) if home else (-g.m - t['sp'])) if t.get('sp') is not None else None
+            else:
+                v = g.m if home else -g.m
+            t['result'] = 'V' if v is None else ('P' if v == 0 else ('W' if v * t['dir'] > 0 else 'L'))
+    return tlog
+
+
+def trend_record(tlog):
+    def tally(es):
+        w = sum(e['result'] == 'W' for e in es); l = sum(e['result'] == 'L' for e in es); p = sum(e['result'] == 'P' for e in es)
+        return dict(w=w, l=l, p=p, pct=round(100 * w / (w + l), 1) if w + l else None)
+    done = [e for e in tlog if e.get('result') in ('W', 'L', 'P')]
+    out = dict(all=tally(done), h2h=tally([e for e in done if e['cat'] == 'h2h']), streak=tally([e for e in done if e['cat'] == 'streak']))
+    def grp(key):
+        d = {}
+        for e in done: d.setdefault(key(e), []).append(e)
+        return {k: tally(v) for k, v in sorted(d.items())}
+    out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
+    return out
