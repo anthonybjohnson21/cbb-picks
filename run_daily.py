@@ -9,7 +9,7 @@ import core, trends
 import pandas as pd
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--no-fetch', action='store_true'); ap.add_argument('--now'); ap.add_argument('--mask-future', action='store_true')
+ap.add_argument('--monthly', action='store_true'); ap.add_argument('--no-fetch', action='store_true'); ap.add_argument('--now'); ap.add_argument('--mask-future', action='store_true')
 ap.add_argument('--root', default=str(Path(__file__).resolve().parent))
 a = ap.parse_args()
 root = Path(a.root)
@@ -29,6 +29,11 @@ if not a.no_fetch:
     json.dump(state['lines'], open(root / 'lines.json', 'w'), separators=(',', ':'))
     json.dump(state['stats'], open(root / 'stats.json', 'w'), separators=(',', ':'))
 
+if not a.no_fetch and state['stats'].get('rows'):            # keep every Sunday's team stats so rules can be re-tested later
+    sh = load(root / 'stats_history.json', [])
+    if state['stats']['asOf'] not in {x['asOf'] for x in sh}:
+        sh.append(state['stats']); json.dump(sh, open(root / 'stats_history.json', 'w'), separators=(',', ':'))
+
 if a.mask_future:       # test only: pretend games after "now" have not been played yet
     for g in state['games']:
         if datetime.fromisoformat(g['startDate'].replace('Z', '+00:00')) > now:
@@ -38,8 +43,15 @@ if a.mask_future:       # test only: pretend games after "now" have not been pla
         ok = [s for s in st if s['asOf'] <= str(now.date())]; state['stats'] = dict(asOf=ok[-1]['asOf'], rows=core.compact_stats(ok[-1]['rows']))
 
 G = core.build_G(state, now)
-picks, checked = core.make_picks(G)
+rstate = load(root / 'rules_state.json', dict(paused={}, changes=[], lastReview=None))
+picks, checked = core.make_picks(G, set(rstate.get('paused', {})))
 log = core.update_log(load(root / 'log.json', []), picks, G, now)
+monthly = a.monthly or os.environ.get('MONTHLY', '').lower() == 'true' or os.environ.get('EVENT_SCHEDULE', '') == '45 11 1 * *'
+if monthly:
+    rstate, report, events = core.monthly_review(log, rstate, now)
+    open(root / 'notify.md', 'w').write(report + '\n')
+    json.dump(rstate, open(root / 'rules_state.json', 'w'), indent=1)
+    print('Monthly review done:', len(events), 'changes')
 rec = core.record(log)
 cur = G[(~G.upcoming) & (G.status == 'final')]; up = G[G.upcoming].copy()
 try:
@@ -66,7 +78,7 @@ for _, g in G.iterrows():
 graded = [e for e in log if e['result'] in ('W', 'L', 'P')]
 graded.sort(key=lambda e: e['tip'], reverse=True)
 data = dict(updated=now.isoformat(), statsAsOf=state['stats'].get('asOf'), checked=checked, picks=picks, record=rec, recent=graded[:80],
-            trends=trend_list, trendRecord=core.trend_record(tlog), teamConf=teamconf, trendsRecent=trends_recent, yesterday=yest, rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
+            ruleState=dict(paused=rstate.get('paused', {}), changes=rstate.get('changes', [])[-10:], lastReview=rstate.get('lastReview')), trends=trend_list, trendRecord=core.trend_record(tlog), teamConf=teamconf, trendsRecent=trends_recent, yesterday=yest, rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
 json.dump(data, open(root / 'data.json', 'w'), separators=(',', ':'))
 json.dump(log, open(root / 'log.json', 'w'), separators=(',', ':'))
 print(f"{now:%Y-%m-%d %H:%M} UTC | games checked {checked} | picks {len(picks)} (ats {sum(p['kind']=='ats' for p in picks)}, ou {sum(p['kind']=='ou' for p in picks)}) | record {rec['all']} | pending {rec['pending']}")

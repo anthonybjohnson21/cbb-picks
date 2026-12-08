@@ -165,7 +165,10 @@ function live(id){var t=D.record.byrule&&D.record.byrule[String(id)];var n=t?t.w
 function rulesView(){
  var v=document.getElementById("view");v.textContent="";
  v.appendChild(el("div",{class:"meta",style:"margin-bottom:12px",text:"21 rules out of about 150,000 tested survived three checks: an early period, a middle period and the newest seasons. The record shown is the newest, never-used-to-pick period. Each rule on its own is only slightly better than break-even."}));
- D.rules.forEach(function(r){v.appendChild(el("div",{class:"card"},[el("b",{text:r.kind==="ATS"?"Spread":"Under"}),el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec}),live(r.id)]));});
+ var RS=D.ruleState||{paused:{},changes:[],lastReview:null};
+ v.appendChild(el("div",{class:"card"},[el("b",{text:"Monthly review"}),el("div",{class:"meta",text:(RS.lastReview?"Last review: "+RS.lastReview+". ":"First review is on the 1st of next month. ")+"On the 1st of every month the system checks every rule. A rule with 100+ graded picks under 45% is paused, and you get a GitHub notification. A single rule matches only about 45 games a season, so most rules will say too early for a long time. New rules are never added automatically."})]));
+ (RS.changes||[]).slice().reverse().forEach(function(c){v.appendChild(el("div",{class:"card"},[el("b",{text:c.date}),el("div",{class:"meta",text:c.text})]));});
+ D.rules.forEach(function(r){var pz=RS.paused&&RS.paused[String(r.id)];v.appendChild(el("div",{class:"card"},[el("b",{text:r.kind==="ATS"?"Spread":"Under"}),pz?el("span",{class:"tag neg",text:"PAUSED "+pz.since}):null,el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec}),live(r.id)]));});
 }
 function payout(stake,odds){return odds>0?stake*odds/100:stake*100/Math.abs(odds);}
 var CATN={ats:"Spread",ou:"Over/Under",crazy:"Crazy Trend",parlay:"Parlay (2-3 legs)"};
@@ -255,7 +258,11 @@ function betsView(){
  var imp=el("input",{type:"file",accept:".json","aria-label":"Restore bets from a backup file"});imp.onchange=function(){var f=imp.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var a=JSON.parse(r.result);if(Array.isArray(a)){BETS=a;save("ceb_bets",BETS);betsView();}}catch(e){}};r.readAsText(f);};
  ex.appendChild(eb);ex.appendChild(el("div",{class:"meta",style:"margin:6px 0",text:"The backup copy is only for moving your bets to another browser or phone. Restore it here:"}));ex.appendChild(imp);v.appendChild(ex);
 }
-function render(){if(!D)return;if(cur==="ats"||cur==="ou")picksView(cur);else if(cur==="tr")trendsView();else if(cur==="rec")recView();else if(cur==="rules")rulesView();else betsView();}
+function banner(){var rs=D.ruleState||{},ch=rs.changes||[],cut=Date.now()-5*864e5;
+ var rec=ch.filter(function(c){return new Date(c.date+"T12:00:00").getTime()>cut;});if(!rec.length)return;
+ var v=document.getElementById("view");var b=el("div",{class:"warn",style:"border-left-color:var(--bad)"},[el("b",{text:"System notice: "}),el("span",{text:rec.map(function(c){return c.date+": "+c.text;}).join("  |  ")})]);v.insertBefore(b,v.firstChild);}
+function render(){if(!D)return;render2();banner();}
+function render2(){if(cur==="ats"||cur==="ou")picksView(cur);else if(cur==="tr")trendsView();else if(cur==="rec")recView();else if(cur==="rules")rulesView();else betsView();}
 (function(){var h=(location.hash||"").slice(1);if(TABS.some(function(t){return t[0]===h;}))cur=h;tabs();
  fetch("data.json?"+Date.now()).then(function(r){return r.json();}).then(function(d){D=d;var u=new Date(d.updated);document.getElementById("upd").textContent="Updated "+u.toLocaleString([], {weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" | team stats as of "+(d.statsAsOf||"n/a");render();})
  .catch(function(){document.getElementById("upd").textContent="Could not load today's picks. Refresh in a minute.";});})();

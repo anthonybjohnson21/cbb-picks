@@ -224,11 +224,11 @@ TIER = {1: (5, 'Games matching 1 of these rules won 53.8% over 10,506 past bets.
         3: (8, 'Games matching 3 or more rules won 59.5% over 697 past bets.')}
 
 
-def make_picks(G):
+def make_picks(G, paused=()):
     S = side_rows(G); H = G[G.total.notna()].copy().reset_index(drop=True)
     AS = atoms_side(S); AG = atoms_game(H)
     up_ids = set(G[G.upcoming].id)
-    ats = [r for r in RULES if r['kind'] == 'ATS']; unders = [r for r in RULES if r['kind'] == 'Under']
+    ats = [r for r in RULES if r['kind'] == 'ATS' and str(r['id']) not in paused]; unders = [r for r in RULES if r['kind'] == 'Under' and str(r['id']) not in paused]
     inup = S.id.isin(up_ids).values
     hit = {}
     for r in ats:
@@ -340,3 +340,44 @@ def trend_record(tlog):
         return {k: tally(v) for k, v in sorted(d.items())}
     out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
     return out
+
+
+# ------------------------------------------------------------------ monthly review (runs on the 1st of each month)
+WATCH_MIN, WATCH_BELOW = 40, 45.0      # a rule with 40+ graded picks under 45% goes on the watch list
+PAUSE_MIN, PAUSE_BELOW = 100, 45.0     # 100+ graded picks under 45%: the rule is paused (picks stop, record stays)
+SYS_WARN_MIN, SYS_WARN_BELOW = 150, 48.0
+SYS_ALERT_MIN, SYS_ALERT_BELOW = 300, 50.0
+
+
+def rule_status(t, paused):
+    n = t['w'] + t['l']
+    if paused: return 'paused'
+    if n >= WATCH_MIN and t['pct'] is not None and t['pct'] < WATCH_BELOW: return 'watch'
+    if n < 30: return 'too early'
+    return 'active'
+
+
+def monthly_review(log, rstate, now):
+    rec = record(log); paused = rstate.setdefault('paused', {}); changes = rstate.setdefault('changes', [])
+    today = str(now.date()); events = []
+    for r in RULES:
+        t = rec['byrule'][str(r['id'])]; n = t['w'] + t['l']
+        if str(r['id']) not in paused and n >= PAUSE_MIN and t['pct'] is not None and t['pct'] < PAUSE_BELOW:
+            paused[str(r['id'])] = dict(since=today, record=f"{t['w']}-{t['l']}", pct=t['pct'])
+            events.append(f"PAUSED rule {r['id'] + 1} ({r['kind']}): {t['w']}-{t['l']} ({t['pct']}%) over {n} graded picks. It will no longer produce picks. {r['text']}")
+    a = rec['all']; n = a['w'] + a['l']
+    if n >= SYS_ALERT_MIN and a['pct'] < SYS_ALERT_BELOW:
+        events.append(f"SYSTEM ALERT: overall {a['w']}-{a['l']} ({a['pct']}%) over {n} graded picks, below 50%. The rules may not be working. Stop betting real money and let's review.")
+    elif n >= SYS_WARN_MIN and a['pct'] < SYS_WARN_BELOW:
+        events.append(f"SYSTEM WARNING: overall {a['w']}-{a['l']} ({a['pct']}%) over {n} graded picks, below the 52.4% break-even by a wide margin. Keep paper-betting only.")
+    for e in events: changes.append(dict(date=today, text=e))
+    rstate['lastReview'] = today
+    L = [f"# Monthly review {today}", "", f"Overall: {a['w']}-{a['l']}" + (f" ({a['pct']}%)" if a['pct'] is not None else '') + f", {a['units']:+.1f} units at -110. Break-even is 52.4%. Picks still waiting for scores: {rec['pending']}.", ""]
+    for k, name in (('1', '1 rule matched (score 5)'), ('2', '2 rules matched (score 7)'), ('3', '3+ rules matched (score 8)')):
+        t = rec['tier'][k]; L.append(f"- {name}: {t['w']}-{t['l']}" + (f" ({t['pct']}%)" if t['pct'] is not None else ''))
+    L += ["", "## What changed this month", ""] + ([f"- {e}" for e in events] if events else ["- Nothing. No rule met the pause rules and the system is not below the warning lines."])
+    L += ["", "## Rules", "", "| # | Type | Record | Status |", "|---|---|---|---|"]
+    for r in RULES:
+        t = rec['byrule'][str(r['id'])]; L.append(f"| {r['id'] + 1} | {r['kind']} | {t['w']}-{t['l']} | {rule_status(t, str(r['id']) in paused)} |")
+    L += ["", f"A single rule only matches about 45 games a season, so most rules will say 'too early' for a long time. Pause rule: {PAUSE_MIN}+ graded picks under {PAUSE_BELOW:g}%. Watch rule: {WATCH_MIN}+ under {WATCH_BELOW:g}%. New rules are never added automatically."]
+    return rstate, '\n'.join(L), events
