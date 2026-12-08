@@ -55,7 +55,7 @@ jobs:
           git config user.name "picks-bot"
           git config user.email "picks-bot@users.noreply.github.com"
           git rm -r -q --cached __pycache__ 2>/dev/null || true
-          git add -A -- . ':!__pycache__'
+          git add -A -- . ':(exclude)__pycache__'
           if git diff --cached --quiet; then
             echo "Nothing changed"
           else
