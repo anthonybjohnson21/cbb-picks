@@ -57,7 +57,7 @@ th{color:var(--mute);font-weight:600;font-size:12px}
 <main id="view"></main>
 </div>
 <script>
-var TABS=[["ats","Spread"],["ou","Over/Under"],["rec","Record"],["rules","Rules"],["bets","My Bets"]];
+var TABS=[["ats","Spread"],["ou","Over/Under"],["tr","Crazy Trends"],["rec","Record"],["rules","Rules"],["bets","My Bets"]];
 var D=null,cur="ats",showAll={},confSel={};
 function el(t,a,k){var e=document.createElement(t);for(var x in (a||{})){if(x==="class")e.className=a[x];else if(x==="text")e.textContent=a[x];else e.setAttribute(x,a[x]);}(k||[]).forEach(function(c){if(c==null)return;e.appendChild(typeof c==="string"?document.createTextNode(c):c);});return e;}
 function money(n){var s=Math.abs(n).toFixed(2);return(n<0?"-$":"$")+s.replace(/\B(?=(\d{3})+(?!\d))/g,",");}
@@ -89,9 +89,24 @@ function card(p,rank){
  return el("div",{class:"card"},[el("div",{class:"row"},[sc,el("div",{class:"grow"},[
   el("p",{class:"pick",text:"#"+rank+"  "+p.pick}),
   el("div",{class:"meta",text:p.matchup+" | "+tipText(p)+" | "+p.conf}),
+  p.range?el("div",{class:"meta",text:"Sportsbook lines range "+p.range+". The pick shows the average, so shop for the best number."}):null,
   el("div",{class:"meta",text:p.n+" rule"+(p.n>1?"s":"")+" match"})])]),
   why,el("div",{class:"hist",text:p.hist+" That is a past win rate, not this game's chance. Break-even at -110 is 52.4%."}),
   el("div",{style:"margin-top:10px"},[add])]);
+}
+function trendsView(){
+ var v=document.getElementById("view");v.textContent="";
+ v.appendChild(el("div",{class:"warn",text:"These are facts, not picks. We tested streaks and head-to-head history on 15 seasons, and they did not predict results beyond the betting line. Strength 1-10 shows how rare the pattern would be by pure coin-flip luck."}));
+ var T=D.trends||[];
+ if(!T.length){v.appendChild(el("div",{class:"empty",text:"No unusual trends for today's games yet. Check back after more lines post."}));return;}
+ [["h2h","Head-to-head history"],["streak","Team streaks"]].forEach(function(sec){
+  var list=T.filter(function(t){return t.cat===sec[0];});
+  v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:sec[1]}));
+  if(!list.length){v.appendChild(el("div",{class:"meta",text:"Nothing unusual right now."}));return;}
+  var key="tr_"+sec[0];var shown=showAll[key]?list:list.slice(0,5);
+  shown.forEach(function(t){v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(t.score)},[el("small",{text:"strength"})]),el("div",{class:"grow"},[el("p",{class:"pick",style:"font-size:16px",text:t.text}),el("div",{class:"meta",text:t.matchup+" | "+tipText(t)+" | "+t.conf}),(function(){var ab=el("button",{class:"btn pri",style:"margin-top:8px",text:"Add to My Bets"});ab.onclick=function(){cur="bets";window._prefill=t.matchup+" | "+t.text;tabs();render();};return ab;})()])])]));});
+  if(list.length>5){var b=el("button",{class:"btn",text:showAll[key]?"Show top 5 only":"Show all "+list.length});b.onclick=function(){showAll[key]=!showAll[key];trendsView();};v.appendChild(b);}
+ });
 }
 function tile(n,l,cls){return el("div",{class:"tile"},[el("div",{class:"n "+(cls||""),text:n}),el("div",{class:"l",text:l})]);}
 function fmtRec(t){return t.w+"-"+t.l+(t.p?"-"+t.p:"");}
@@ -111,10 +126,15 @@ function recView(){
   D.recent.forEach(function(e){b2.appendChild(el("tr",{},[el("td",{text:e.date}),el("td",{text:e.pick+" ("+e.matchup+")"}),el("td",{text:e.final||""}),el("td",{class:e.result,text:e.result==="W"?"Win":(e.result==="L"?"Loss":"Push")})]));});
   t2.appendChild(b2);v.appendChild(el("div",{class:"card scroll"},[el("b",{text:"Latest graded picks"}),t2]));}
 }
+function live(id){var t=D.record.byrule&&D.record.byrule[String(id)];var n=t?t.w+t.l:0;var d=el("div",{class:"hist"});
+ if(!n){d.textContent="This season, live: no graded picks yet.";return d;}
+ var st=n<50?"too early to judge":(t.pct>=52.4?"holding up":(t.pct<48?"struggling, review":"below break-even so far"));
+ d.appendChild(el("span",{text:"This season, live: "+fmtRec(t)+" ("+t.pct+"%), "+sgn(t.units,1)+"u | "}));d.appendChild(el("b",{class:n<50?"":(t.pct>=52.4?"pos":"neg"),text:st}));
+ if(n<50)d.appendChild(el("span",{text:" (needs 50+ graded picks)"}));return d;}
 function rulesView(){
  var v=document.getElementById("view");v.textContent="";
  v.appendChild(el("div",{class:"meta",style:"margin-bottom:12px",text:"21 rules out of about 150,000 tested survived three checks: an early period, a middle period and the newest seasons. The record shown is the newest, never-used-to-pick period. Each rule on its own is only slightly better than break-even."}));
- D.rules.forEach(function(r){v.appendChild(el("div",{class:"card"},[el("b",{text:r.kind==="ATS"?"Spread":"Under"}),el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec})]));});
+ D.rules.forEach(function(r){v.appendChild(el("div",{class:"card"},[el("b",{text:r.kind==="ATS"?"Spread":"Under"}),el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec}),live(r.id)]));});
 }
 function payout(stake,odds){return odds>0?stake*odds/100:stake*100/Math.abs(odds);}
 function betsView(){
@@ -132,7 +152,7 @@ function betsView(){
  BETS.forEach(function(b){var row=el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"grow"},[el("b",{text:b.d}),el("div",{class:"meta",text:money(b.stake)+" at "+(b.odds>0?"+":"")+b.odds+" | wins "+money(payout(b.stake,b.odds))})]),
   el("div",{},[["W","Win"],["L","Loss"],["P","Push"]].map(function(x){var bt=el("button",{class:"btn"+(b.res===x[0]?" pri":""),text:x[1],style:"margin-left:4px"});bt.onclick=function(){b.res=b.res===x[0]?"":x[0];save("ceb_bets",BETS);betsView();};return bt;}).concat([(function(){var bt=el("button",{class:"btn",text:"x","aria-label":"Delete",style:"margin-left:4px"});bt.onclick=function(){BETS=BETS.filter(function(z){return z.id!==b.id;});save("ceb_bets",BETS);betsView();};return bt;})()]))])]);v.appendChild(row);});
 }
-function render(){if(!D)return;if(cur==="ats"||cur==="ou")picksView(cur);else if(cur==="rec")recView();else if(cur==="rules")rulesView();else betsView();}
+function render(){if(!D)return;if(cur==="ats"||cur==="ou")picksView(cur);else if(cur==="tr")trendsView();else if(cur==="rec")recView();else if(cur==="rules")rulesView();else betsView();}
 (function(){var h=(location.hash||"").slice(1);if(TABS.some(function(t){return t[0]===h;}))cur=h;tabs();
  fetch("data.json?"+Date.now()).then(function(r){return r.json();}).then(function(d){D=d;var u=new Date(d.updated);document.getElementById("upd").textContent="Updated "+u.toLocaleString([], {weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" | team stats as of "+(d.statsAsOf||"n/a");render();})
  .catch(function(){document.getElementById("upd").textContent="Could not load today's picks. Refresh in a minute.";});})();

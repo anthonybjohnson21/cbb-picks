@@ -5,7 +5,7 @@ import argparse, json, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import core
+import core, trends
 import pandas as pd
 
 ap = argparse.ArgumentParser()
@@ -41,10 +41,15 @@ G = core.build_G(state, now)
 picks, checked = core.make_picks(G)
 log = core.update_log(load(root / 'log.json', []), picks, G, now)
 rec = core.record(log)
+cur = G[(~G.upcoming) & (G.status == 'final')]; up = G[G.upcoming].copy()
+try:
+    trend_list = trends.build(cur, up)
+except Exception as ex:                      # trends are a bonus: never let them stop the picks
+    print('trends skipped:', ex); trend_list = []
 graded = [e for e in log if e['result'] in ('W', 'L', 'P')]
 graded.sort(key=lambda e: e['tip'], reverse=True)
 data = dict(updated=now.isoformat(), statsAsOf=state['stats'].get('asOf'), checked=checked, picks=picks, record=rec, recent=graded[:80],
-            rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
+            trends=trend_list, rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
 json.dump(data, open(root / 'data.json', 'w'), separators=(',', ':'))
 json.dump(log, open(root / 'log.json', 'w'), separators=(',', ':'))
 print(f"{now:%Y-%m-%d %H:%M} UTC | games checked {checked} | picks {len(picks)} (ats {sum(p['kind']=='ats' for p in picks)}, ou {sum(p['kind']=='ou' for p in picks)}) | record {rec['all']} | pending {rec['pending']}")

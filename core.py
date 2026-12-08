@@ -41,7 +41,9 @@ def compact_line(x):
         v = [i[k] for i in L if i.get(k) is not None]
         return float(np.mean(v)) if v else None
     ml = [(i['homeMoneyline'], i['awayMoneyline']) for i in L if i.get('homeMoneyline') is not None and i.get('awayMoneyline') is not None]
-    return dict(gameId=x['gameId'], spread=avg('spread'), total=avg('overUnder'), hml=ml[0][0] if ml else None, aml=ml[0][1] if ml else None, nbooks=len(L))
+    sp = [i['spread'] for i in L if i.get('spread') is not None]; tt = [i['overUnder'] for i in L if i.get('overUnder') is not None]
+    return dict(gameId=x['gameId'], spread=avg('spread'), total=avg('overUnder'), hml=ml[0][0] if ml else None, aml=ml[0][1] if ml else None, nbooks=len(L),
+                smin=min(sp) if sp else None, smax=max(sp) if sp else None, tmin=min(tt) if tt else None, tmax=max(tt) if tt else None)
 
 
 def compact_stats(rows):
@@ -97,7 +99,7 @@ def build_G(state, now):
     G = pd.DataFrame(state['games'])
     G['t'] = pd.to_datetime(G.startDate, utc=True)
     G = G[G.season == season].drop_duplicates('id')
-    Ln = pd.DataFrame(list(state['lines'].values()), columns=['gameId', 'spread', 'total', 'hml', 'aml', 'nbooks']).rename(columns={'gameId': 'id'})
+    Ln = pd.DataFrame(list(state['lines'].values()), columns=['gameId', 'spread', 'total', 'hml', 'aml', 'nbooks', 'smin', 'smax', 'tmin', 'tmax']).rename(columns={'gameId': 'id'})
     G = G.merge(Ln.drop_duplicates('id'), on='id', how='left')
     nowt = pd.Timestamp(now)
     G['upcoming'] = (G.status == 'scheduled') & (G.t > nowt - pd.Timedelta(hours=36)) & (G.spread.notna() | G.total.notna())
@@ -243,8 +245,12 @@ def make_picks(G):
         if len(items) > 1: continue                      # both sides flagged: skip the game
         j, rs = items[0]; g = gi.loc[gid]; side = S.loc[j]; n = min(len(rs), 3); sc, hist = TIER[n]
         tl = float(side.tl); line = 'PK' if tl == 0 else f"{tl:+g}"
+        rng = None
+        if pd.notna(g.smin) and pd.notna(g.smax):
+            lo, hi = (g.smin, g.smax) if side.team == g.homeTeam else (-g.smax, -g.smin)
+            if lo != hi: rng = f"{lo:+g} to {hi:+g}"
         picks.append(dict(kind='ats', id=int(gid), pick=f"{side.team} {line}", team=side.team, pickconf=side.conf if isinstance(side.conf, str) else 'Other',
-                          line=tl, score=sc, n=len(rs), hist=hist, rules=[rule_card(r) for r in rs], **common(g)))
+                          line=tl, range=rng, score=sc, n=len(rs), hist=hist, rules=[rule_card(r) for r in rs], **common(g)))
     inupH = H.id.isin(up_ids).values
     for r in unders:
         m = inupH.copy()
@@ -253,7 +259,8 @@ def make_picks(G):
             g = H.loc[j]; ex = next((p for p in picks if p['kind'] == 'ou' and p['id'] == int(g.id)), None)
             if ex: ex['rules'].append(rule_card(r)); ex['n'] += 1
             else:
-                picks.append(dict(kind='ou', id=int(g.id), pick=f"Under {g.total:g}", team='', pickconf=g.homeConference or 'Other', line=float(g.total), score=5, n=1,
+                rng = f"{g.tmin:g} to {g.tmax:g}" if pd.notna(g.tmin) and pd.notna(g.tmax) and g.tmin != g.tmax else None
+                picks.append(dict(kind='ou', id=int(g.id), pick=f"Under {g.total:g}", team='', pickconf=g.homeConference or 'Other', line=float(g.total), range=rng, score=5, n=1,
                                   hist='These Under rules won 54.0% to 55.7% over the past 15 seasons.', rules=[rule_card(r)], **common(g)))
     for p in picks:
         if p['kind'] == 'ou':
@@ -268,7 +275,7 @@ def update_log(log, picks, G, now):
     for p in picks:
         if (p['id'], p['kind']) not in have:
             log.append(dict(id=p['id'], kind=p['kind'], pick=p['pick'], team=p['team'], line=p['line'], matchup=p['matchup'], date=p['date'], tip=p['tip'],
-                            score=p['score'], n=p['n'], seen=now.isoformat(), result=None))
+                            score=p['score'], n=p['n'], rules=[r['id'] for r in p['rules']], seen=now.isoformat(), result=None))
     gi = G.drop_duplicates('id').set_index('id')
     for e in log:
         if e['result'] is not None: continue
@@ -294,4 +301,5 @@ def record(log):
     for k in ('ats', 'ou'): out[k] = tally([e for e in done if e['kind'] == k])
     out['tier'] = {str(t): tally([e for e in done if min(e['n'], 3) == t]) for t in (1, 2, 3)}
     out['strong'] = tally([e for e in done if e['score'] >= 7])
+    out['byrule'] = {str(r['id']): tally([e for e in done if r['id'] in e.get('rules', [])]) for r in RULES}
     return out
