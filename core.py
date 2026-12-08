@@ -220,6 +220,7 @@ def rule_card(r):
 
 
 MIN_FORM_GAMES = 8
+OPP_WEAK = -1.0     # opponent's average margin this season at or below this counts as a weak opponent
 TIER = {1: (5, 'Games matching 1 of these rules won 53.8% over 10,506 past bets.'),
         2: (7, 'Games matching 2 rules won 57.6% over 2,312 past bets.'),
         3: (8, 'Games matching 3 or more rules won 59.5% over 697 past bets.')}
@@ -237,6 +238,9 @@ def make_picks(G, paused=()):
     _cv = S.cover.where(S.cover != 0)
     S['sn'] = _cv.groupby([S.team, S.season]).transform(lambda s: s.shift(1).expanding().count())
     S['sw'] = _cv.groupby([S.team, S.season]).transform(lambda s: (s.shift(1) > 0).astype(float).where(s.shift(1).notna()).expanding().sum())
+    S['sm'] = S.groupby(['team', 'season']).margin.transform(lambda s: s.shift(1).expanding().mean())
+    S['smn'] = S.groupby(['team', 'season']).margin.transform(lambda s: s.shift(1).expanding().count())
+    _form = {(int(i), t): (m, n) for i, t, m, n in zip(S.id, S.team, S.sm, S.smn)}
     hit = {}
     for r in ats:
         m = inup.copy()
@@ -262,8 +266,14 @@ def make_picks(G, paused=()):
             ftext = f"{side.team} is {w_}-{l_} against the spread this season ({round(100 * pct_)}%)."
             form = 'cold' if pct_ < .5 else 'hot'
             sc = max(1, min(10, sc + (1 if form == 'cold' else -1)))
+        oweak = None; otext = None
+        om, on_ = _form.get((int(gid), side.opp), (np.nan, 0))
+        if on_ >= MIN_FORM_GAMES and pd.notna(om):
+            oweak = bool(om <= OPP_WEAK)
+            otext = f"{side.opp} has {'lost' if om < 0 else 'won'} by {abs(om):.1f} points per game on average this season."
+            if oweak: sc = max(1, min(10, sc + 1))
         picks.append(dict(kind='ats', id=int(gid), pick=f"{side.team} {line}", team=side.team, pickconf=side.conf if isinstance(side.conf, str) else 'Other',
-                          line=tl, range=rng, score=sc, n=len(rs), hist=hist, form=form, formText=ftext, rules=[rule_card(r) for r in rs], **common(g)))
+                          line=tl, range=rng, score=sc, n=len(rs), hist=hist, form=form, formText=ftext, oweak=oweak, oppText=otext, rules=[rule_card(r) for r in rs], **common(g)))
     inupH = H.id.isin(up_ids).values
     for r in unders:
         m = inupH.copy()
@@ -288,7 +298,7 @@ def update_log(log, picks, G, now):
     for p in picks:
         if (p['id'], p['kind']) not in have:
             log.append(dict(id=p['id'], kind=p['kind'], pick=p['pick'], team=p['team'], line=p['line'], matchup=p['matchup'], date=p['date'], tip=p['tip'],
-                            score=p['score'], n=p['n'], form=p.get('form'), conf=p['conf'], rules=[r['id'] for r in p['rules']], seen=now.isoformat(), result=None))
+                            score=p['score'], n=p['n'], form=p.get('form'), oweak=p.get('oweak'), conf=p['conf'], rules=[r['id'] for r in p['rules']], seen=now.isoformat(), result=None))
     gi = G.drop_duplicates('id').set_index('id')
     for e in log:
         if 'conf' not in e and e['id'] in gi.index: e['conf'] = gi.loc[e['id'], 'homeConference'] or 'Other'
@@ -314,6 +324,7 @@ def record(log):
     out = dict(all=tally(done), pending=sum(e['result'] is None for e in log))
     for k in ('ats', 'ou'): out[k] = tally([e for e in done if e['kind'] == k])
     out['tier'] = {str(t): tally([e for e in done if min(e['n'], 3) == t]) for t in (1, 2, 3)}
+    out['opp'] = {'weak': tally([e for e in done if e['kind'] == 'ats' and e.get('oweak') is True]), 'other': tally([e for e in done if e['kind'] == 'ats' and e.get('oweak') is False])}
     out['strong'] = tally([e for e in done if e['score'] >= 7])
     out['form'] = {k: tally([e for e in done if e['kind'] == 'ats' and e.get('form') == k]) for k in ('cold', 'hot')}
     def grp(key):
@@ -389,12 +400,16 @@ def monthly_review(log, rstate, now):
     fc, fh = rec['form']['cold'], rec['form']['hot']; nc, nh = fc['w'] + fc['l'], fh['w'] + fh['l']
     if nc >= FORM_MIN and nh >= FORM_MIN and fc['pct'] is not None and fh['pct'] is not None and fc['pct'] <= fh['pct']:
         events.append(f"TIE-BREAKER NOT WORKING: teams cold against the spread went {fc['w']}-{fc['l']} ({fc['pct']}%) and hot teams went {fh['w']}-{fh['l']} ({fh['pct']}%). Cold teams were supposed to do better. Time to review the tie-breaker.")
+    ow, oo = rec['opp']['weak'], rec['opp']['other']; nw, no_ = ow['w'] + ow['l'], oo['w'] + oo['l']
+    if nw >= FORM_MIN and no_ >= FORM_MIN and ow['pct'] is not None and oo['pct'] is not None and ow['pct'] <= oo['pct']:
+        events.append(f"TIE-BREAKER NOT WORKING: picks against a weak opponent went {ow['w']}-{ow['l']} ({ow['pct']}%) and other picks went {oo['w']}-{oo['l']} ({oo['pct']}%). Weak-opponent picks were supposed to do better. Time to review the tie-breaker.")
     for e in events: changes.append(dict(date=today, text=e))
     rstate['lastReview'] = today
     L = [f"# Monthly review {today}", "", f"Overall: {a['w']}-{a['l']}" + (f" ({a['pct']}%)" if a['pct'] is not None else '') + f", {a['units']:+.1f} units at -110. Break-even is 52.4%. Picks still waiting for scores: {rec['pending']}.", ""]
     for k, name in (('1', '1 rule matched (score 5)'), ('2', '2 rules matched (score 7)'), ('3', '3+ rules matched (score 8)')):
         t = rec['tier'][k]; L.append(f"- {name}: {t['w']}-{t['l']}" + (f" ({t['pct']}%)" if t['pct'] is not None else ''))
     L += ["", f"Tie-breaker check (cold vs hot against the spread; judged once both groups have {FORM_MIN}+ graded picks): cold {fc['w']}-{fc['l']}" + (f" ({fc['pct']}%)" if fc['pct'] is not None else '') + f", hot {fh['w']}-{fh['l']}" + (f" ({fh['pct']}%)." if fh['pct'] is not None else '.')]
+    L += ["", f"Tie-breaker check 2 (weak opponent vs other): weak {ow['w']}-{ow['l']}" + (f" ({ow['pct']}%)" if ow['pct'] is not None else '') + f", other {oo['w']}-{oo['l']}" + (f" ({oo['pct']}%)." if oo['pct'] is not None else '.')]
     L += ["", "## What changed this month", ""] + ([f"- {e}" for e in events] if events else ["- Nothing. No rule met the pause rules and the system is not below the warning lines."])
     L += ["", "## Rules", "", "| # | Type | Record | Status |", "|---|---|---|---|"]
     for r in RULES:

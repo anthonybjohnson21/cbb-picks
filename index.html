@@ -110,7 +110,7 @@ function picksView(kind){
  if(list.length>5){var b=el("button",{class:"btn",text:showAll[kind]?"Show top 5 only":"Show all "+list.length});b.onclick=function(){showAll[kind]=!showAll[kind];picksView(kind);};v.appendChild(b);}
  earlier(v,kind);
 }
-var FN={cold:"Tie-breaker: teams under 50% against the spread so far this season won 55.9% of past rule picks (4,782 bets), so this pick got +1 point.",hot:"Tie-breaker: teams at 50% or better against the spread so far this season won only 53.2% of past rule picks (4,211 bets), so this pick got -1 point."};
+var FN={weak:"Tie-breaker: when the opponent has been losing by 1 point or more per game this season, past rule picks won 58.6% (1,586 bets) versus 54.0% otherwise, so this pick got +1 point.",cold:"Tie-breaker: teams under 50% against the spread so far this season won 55.9% of past rule picks (4,782 bets), so this pick got +1 point.",hot:"Tie-breaker: teams at 50% or better against the spread so far this season won only 53.2% of past rule picks (4,211 bets), so this pick got -1 point."};
 function card(p,rank){
  var why=el("ul",{class:"why"});
  p.rules.forEach(function(r){why.appendChild(el("li",{},[el("span",{text:r.text+" "}),el("b",{text:"Held up "+r.pct+"% in the newest test period ("+r.rec+")"}),el("span",{class:"meta",text:" | all 15 seasons: "+r.allrec})]));});
@@ -120,8 +120,8 @@ function card(p,rank){
   el("p",{class:"pick",text:"#"+rank+"  "+p.pick}),
   el("div",{class:"meta",text:p.matchup+" | "+tipText(p)+" | "+p.conf}),
   p.range?el("div",{class:"meta",text:"Sportsbook lines range "+p.range+". The pick shows the average, so shop for the best number."}):null,
-  el("div",{class:"meta",text:p.n+" rule"+(p.n>1?"s":"")+" match"}),p.formText?el("div",{class:"meta",style:"font-weight:600",text:(p.form=="cold"?"Plus: ":"Caution: ")+p.formText}):null])]),
-  why,p.form?el("div",{class:"hist",text:(p.form=="cold"?FN.cold:FN.hot)}):null,el("div",{class:"hist",text:p.hist+" That is a past win rate, not this game's chance. Break-even at -110 is 52.4%. If your app shows a percentage price instead, break-even is that percentage."}),
+  el("div",{class:"meta",text:p.n+" rule"+(p.n>1?"s":"")+" match"}),p.formText?el("div",{class:"meta",style:"font-weight:600",text:(p.form=="cold"?"Plus: ":"Caution: ")+p.formText}):null,(p.oweak===true)?el("div",{class:"meta",style:"font-weight:600",text:"Plus: "+p.oppText}):null])]),
+  why,p.form?el("div",{class:"hist",text:(p.form=="cold"?FN.cold:FN.hot)}):null,(p.oweak===true)?el("div",{class:"hist",text:FN.weak}):null,el("div",{class:"hist",text:p.hist+" That is a past win rate, not this game's chance. Break-even at -110 is 52.4%. If your app shows a percentage price instead, break-even is that percentage."}),
   el("div",{style:"margin-top:10px"},[add])]);
 }
 function trendsView(){
@@ -178,7 +178,7 @@ function recView(){
  if(!a.w&&!a.l)v.appendChild(el("div",{class:"card"},[el("b",{text:"The record starts now. "}),el("span",{text:"Every pick is saved the first time it appears, with its line, then graded against the final score automatically. Nothing is added or removed afterward."})]));
  var t=el("table");t.appendChild(el("thead",{},[el("tr",{},["Group","Record","Win %","Units"].map(function(h){return el("th",{text:h});}))]));
  var tb=el("tbody");
- [["Spread picks",r.ats],["Over/Under picks",r.ou],["1 rule matched (score 5)",r.tier["1"]],["2 rules matched (score 7)",r.tier["2"]],["3+ rules matched (score 8)",r.tier["3"]],["Score 7 and up",r.strong],["Team cold against the spread (+1 point)",(r.form||{}).cold||{w:0,l:0,p:0,pct:null,units:0}],["Team hot against the spread (-1 point)",(r.form||{}).hot||{w:0,l:0,p:0,pct:null,units:0}],["Crazy Trends: trend kept going",tr.all],["Crazy Trends: Over/Under trends",tr.ou||tr.all],["Crazy Trends: spread trends",tr.ats||tr.all],["Crazy Trends: team wins (no spread)",tr.su||tr.all],["Crazy Trends: head-to-head",tr.h2h||tr.all],["Crazy Trends: team streaks",tr.streak||tr.all]].forEach(function(x){
+ [["Spread picks",r.ats],["Over/Under picks",r.ou],["1 rule matched (score 5)",r.tier["1"]],["2 rules matched (score 7)",r.tier["2"]],["3+ rules matched (score 8)",r.tier["3"]],["Score 7 and up",r.strong],["Opponent is weak (+1 point)",(r.opp||{}).weak||{w:0,l:0,p:0,pct:null,units:0}],["Opponent not weak",(r.opp||{}).other||{w:0,l:0,p:0,pct:null,units:0}],["Team cold against the spread (+1 point)",(r.form||{}).cold||{w:0,l:0,p:0,pct:null,units:0}],["Team hot against the spread (-1 point)",(r.form||{}).hot||{w:0,l:0,p:0,pct:null,units:0}],["Crazy Trends: trend kept going",tr.all],["Crazy Trends: Over/Under trends",tr.ou||tr.all],["Crazy Trends: spread trends",tr.ats||tr.all],["Crazy Trends: team wins (no spread)",tr.su||tr.all],["Crazy Trends: head-to-head",tr.h2h||tr.all],["Crazy Trends: team streaks",tr.streak||tr.all]].forEach(function(x){
   tb.appendChild(el("tr",{},[el("td",{text:x[0]}),el("td",{text:fmtRec(x[1])}),el("td",{text:x[1].pct==null?"--":x[1].pct+"%"}),el("td",{class:x[1].units>0?"pos":(x[1].units<0?"neg":""),text:x[1].units==null?"not a bet":sgn(x[1].units,1)+"u"})]));});
  t.appendChild(tb);v.appendChild(el("div",{class:"card scroll"},[t]));
  recBreak(v,r);
