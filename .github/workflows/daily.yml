@@ -5,10 +5,17 @@ on:
     - cron: "30 10 * * *"   # grades last night's games
     - cron: "30 16 * * *"   # morning picks (about 11:30 am Eastern)
     - cron: "15 22 * * *"   # evening picks (about 5:15 pm Eastern)
+    - cron: "45 11 1 * *"   # monthly review on the 1st
   workflow_dispatch:        # lets you press "Run workflow" yourself
+    inputs:
+      monthly:
+        description: "Also run the monthly review now"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: update-picks
@@ -28,10 +35,33 @@ jobs:
       - name: Fetch data, make picks, grade picks
         env:
           CBBD_API_KEY: ${{ secrets.CBBD_API_KEY }}
+          PYTHONDONTWRITEBYTECODE: "1"
+          MONTHLY: ${{ github.event.inputs.monthly }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
         run: python run_daily.py
+
+      - name: Send monthly review notification
+        if: hashFiles('notify.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="$(head -1 notify.md | sed 's/^# //')"
+          printf '\n@%s\n' "${{ github.repository_owner }}" >> notify.md
+          gh issue create --title "$title" --body-file notify.md
+          rm notify.md
+
       - name: Save results
         run: |
           git config user.name "picks-bot"
           git config user.email "picks-bot@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then echo "Nothing changed"; else git commit -m "Update picks $(date -u +'%Y-%m-%d %H:%M') UTC" && git push; fi
+          git rm -r -q --cached __pycache__ 2>/dev/null || true
+          git add -A -- . ':!__pycache__'
+          if git diff --cached --quiet; then
+            echo "Nothing changed"
+          else
+            git commit -m "Update picks $(date -u +'%Y-%m-%d %H:%M') UTC"
+            for i in 1 2 3 4; do
+              git pull --rebase origin main && git push && break
+              echo "Retrying save ($i)"; sleep 10
+            done
+          fi
