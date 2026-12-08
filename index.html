@@ -76,16 +76,17 @@ function picksView(kind){
  confs.forEach(function(c){var o=el("option",{value:c,text:c});if(c===sel)o.selected=true;s.appendChild(o);});
  s.onchange=function(){confSel[kind]=s.value;picksView(kind);};f.appendChild(s);
  f.appendChild(el("span",{class:"meta",text:D.checked+" games with posted lines checked | "+all.length+" qualify"}));v.appendChild(f);
- if(!list.length){v.appendChild(el("div",{class:"empty",text:all.length?"No picks in that conference.":"No qualifying picks right now. Lines are posted close to game day, and the board refreshes automatically."}));return;}
+ if(!list.length){v.appendChild(el("div",{class:"empty",text:all.length?"No picks in that conference.":"No qualifying picks right now. Lines are posted close to game day, and the board refreshes automatically."}));earlier(v,kind);return;}
  var shown=showAll[kind]?list:list.slice(0,5);
  shown.forEach(function(p,i){v.appendChild(card(p,i+1));});
  if(list.length>5){var b=el("button",{class:"btn",text:showAll[kind]?"Show top 5 only":"Show all "+list.length});b.onclick=function(){showAll[kind]=!showAll[kind];picksView(kind);};v.appendChild(b);}
+ earlier(v,kind);
 }
 function card(p,rank){
  var why=el("ul",{class:"why"});
  p.rules.forEach(function(r){why.appendChild(el("li",{},[el("span",{text:r.text+" "}),el("b",{text:"Held up "+r.pct+"% in the newest test period ("+r.rec+")"}),el("span",{class:"meta",text:" | all 15 seasons: "+r.allrec})]));});
  var sc=el("div",{class:"score",text:String(p.score)},[el("small",{text:"of 10"})]);
- var add=el("button",{class:"btn pri",text:"Add to My Bets"});add.onclick=function(){cur="bets";window._prefill=p.pick+" ("+p.matchup+")";tabs();render();};
+ var add=el("button",{class:"btn pri",text:"Add to My Bets"});add.onclick=function(){cur="bets";window._prefill={text:p.pick+" ("+p.matchup+")",cat:p.kind,conf:p.conf};tabs();render();};
  return el("div",{class:"card"},[el("div",{class:"row"},[sc,el("div",{class:"grow"},[
   el("p",{class:"pick",text:"#"+rank+"  "+p.pick}),
   el("div",{class:"meta",text:p.matchup+" | "+tipText(p)+" | "+p.conf}),
@@ -98,15 +99,40 @@ function trendsView(){
  var v=document.getElementById("view");v.textContent="";
  v.appendChild(el("div",{class:"warn",text:"These are facts, not picks. We tested streaks and head-to-head history on 15 seasons, and they did not predict results beyond the betting line. Strength 1-10 shows how rare the pattern would be by pure coin-flip luck."}));
  var T=D.trends||[];
- if(!T.length){v.appendChild(el("div",{class:"empty",text:"No unusual trends for today's games yet. Check back after more lines post."}));return;}
+ if(!T.length){v.appendChild(el("div",{class:"empty",text:"No unusual trends for today's games yet. Check back after more lines post."}));trendsEarlier(v);return;}
  [["h2h","Head-to-head history"],["streak","Team streaks"]].forEach(function(sec){
   var list=T.filter(function(t){return t.cat===sec[0];});
   v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:sec[1]}));
   if(!list.length){v.appendChild(el("div",{class:"meta",text:"Nothing unusual right now."}));return;}
   var key="tr_"+sec[0];var shown=showAll[key]?list:list.slice(0,5);
-  shown.forEach(function(t){v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(t.score)},[el("small",{text:"strength"})]),el("div",{class:"grow"},[el("p",{class:"pick",style:"font-size:16px",text:t.text}),el("div",{class:"meta",text:t.matchup+" | "+tipText(t)+" | "+t.conf})])])]));});
+  shown.forEach(function(t){v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(t.score)},[el("small",{text:"strength"})]),el("div",{class:"grow"},[el("p",{class:"pick",style:"font-size:16px",text:t.text}),el("div",{class:"meta",text:t.matchup+" | "+tipText(t)+" | "+t.conf}),(function(){var ab=el("button",{class:"btn pri",style:"margin-top:8px",text:"Add to My Bets"});ab.onclick=function(){cur="bets";window._prefill={text:t.matchup+" | "+t.text,cat:"crazy",conf:t.conf};tabs();render();};return ab;})()])])]));});
   if(list.length>5){var b=el("button",{class:"btn",text:showAll[key]?"Show top 5 only":"Show all "+list.length});b.onclick=function(){showAll[key]=!showAll[key];trendsView();};v.appendChild(b);}
  });
+ trendsEarlier(v);
+}
+
+function resChip(e){var r=e.result;return el("span",{class:"tag "+(r||""),text:r==="W"?"Win":(r==="L"?"Loss":(r==="P"?"Push":"Waiting for final"))});}
+function ruleTextById(id){var r=(D.rules||[]).filter(function(x){return x.id===id;})[0];return r?r.text:"";}
+function earlier(v,kind){
+ var list=(D.yesterday||[]).filter(function(e){return e.kind===kind;});if(!list.length)return;
+ v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:22px 0 10px",text:"Earlier picks (last 24 hours)"}));
+ list.forEach(function(e){var why=el("ul",{class:"why"});(e.rules||[]).forEach(function(id){var t=ruleTextById(id);if(t)why.appendChild(el("li",{text:t}));});
+  var ab=el("button",{class:"btn",text:"Add to My Bets"});ab.onclick=function(){cur="bets";window._prefill={text:e.pick+" ("+e.matchup+")",cat:e.kind,conf:e.conf||""};tabs();render();};
+  v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(e.score),style:"opacity:.75"},[el("small",{text:"of 10"})]),el("div",{class:"grow"},[el("p",{class:"pick",text:e.pick}),resChip(e),
+   el("div",{class:"meta",text:e.matchup+" | "+tipText(e)+" | "+(e.conf||"")}),e.final?el("div",{class:"meta",text:"Final: "+e.final}):null,el("div",{class:"meta",text:e.n+" rule"+(e.n>1?"s":"")+" matched when first picked"})])]),why,el("div",{style:"margin-top:8px"},[ab])]));});
+}
+function trendsEarlier(v){
+ var list=D.trendsRecent||[];if(!list.length)return;
+ v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:22px 0 10px",text:"Earlier trends (last 24 hours)"}));
+ list.forEach(function(t){var ab=el("button",{class:"btn",style:"margin-top:8px",text:"Add to My Bets"});ab.onclick=function(){cur="bets";window._prefill={text:t.matchup+" | "+t.text,cat:"crazy",conf:t.conf};tabs();render();};
+  v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(t.score),style:"opacity:.75"},[el("small",{text:"strength"})]),el("div",{class:"grow"},[el("p",{class:"pick",style:"font-size:16px",text:t.text}),el("div",{class:"meta",text:t.matchup+" | "+tipText(t)+" | "+t.conf}),ab])])]));});
+}
+function recBreak(v,r){
+ [["bymonth","By month",function(k){return mlabel(k);}],["byconf","By conference",function(k){return k;}]].forEach(function(x){var G=r[x[0]]||{};var keys=Object.keys(G);if(!keys.length)return;
+  var t=el("table");t.appendChild(el("thead",{},[el("tr",{},[x[1],"Spread","Over/Under","All"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
+  keys.reverse().forEach(function(k){var g=G[k];function c(z){return z.w+z.l+z.p?fmtRec(z)+(z.pct!=null?" ("+z.pct+"%)":""):"-";}
+   tb.appendChild(el("tr",{},[el("td",{text:x[2](k)}),el("td",{text:c(g.ats)}),el("td",{text:c(g.ou)}),el("td",{class:g.all.units>0?"pos":(g.all.units<0?"neg":""),text:c(g.all)+"  "+sgn(g.all.units,1)+"u"})]));});
+  t.appendChild(tb);v.appendChild(el("div",{class:"card scroll"},[t]));});
 }
 function tile(n,l,cls){return el("div",{class:"tile"},[el("div",{class:"n "+(cls||""),text:n}),el("div",{class:"l",text:l})]);}
 function fmtRec(t){return t.w+"-"+t.l+(t.p?"-"+t.p:"");}
@@ -122,6 +148,7 @@ function recView(){
  [["Spread picks",r.ats],["Over/Under picks",r.ou],["1 rule matched (score 5)",r.tier["1"]],["2 rules matched (score 7)",r.tier["2"]],["3+ rules matched (score 8)",r.tier["3"]],["Score 7 and up",r.strong]].forEach(function(x){
   tb.appendChild(el("tr",{},[el("td",{text:x[0]}),el("td",{text:fmtRec(x[1])}),el("td",{text:x[1].pct==null?"--":x[1].pct+"%"}),el("td",{class:x[1].units>0?"pos":(x[1].units<0?"neg":""),text:sgn(x[1].units,1)+"u"})]));});
  t.appendChild(tb);v.appendChild(el("div",{class:"card scroll"},[t]));
+ recBreak(v,r);
  if(D.recent.length){var t2=el("table");t2.appendChild(el("thead",{},[el("tr",{},["Game day","Pick","Final","Result"].map(function(h){return el("th",{text:h});}))]));var b2=el("tbody");
   D.recent.forEach(function(e){b2.appendChild(el("tr",{},[el("td",{text:e.date}),el("td",{text:e.pick+" ("+e.matchup+")"}),el("td",{text:e.final||""}),el("td",{class:e.result,text:e.result==="W"?"Win":(e.result==="L"?"Loss":"Push")})]));});
   t2.appendChild(b2);v.appendChild(el("div",{class:"card scroll"},[el("b",{text:"Latest graded picks"}),t2]));}
@@ -137,20 +164,56 @@ function rulesView(){
  D.rules.forEach(function(r){v.appendChild(el("div",{class:"card"},[el("b",{text:r.kind==="ATS"?"Spread":"Under"}),el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec}),live(r.id)]));});
 }
 function payout(stake,odds){return odds>0?stake*odds/100:stake*100/Math.abs(odds);}
+var CATN={ats:"Spread",ou:"Over/Under",crazy:"Crazy Trend"};
+function num(v){return parseFloat(String(v).replace(/[$,\s]/g,""));}
+function mkey(ts){var d=new Date(ts);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");}
+function mlabel(k){var p=k.split("-");return new Date(+p[0],+p[1]-1,1).toLocaleString([], {month:"long",year:"numeric"});}
+function bres(b){return b.res==="W"?payout(b.stake,b.odds):(b.res==="L"?-b.stake:0);}
+function sumBets(list){var w=0,l=0,p=0,pl=0;list.forEach(function(b){if(b.res==="W")w++;else if(b.res==="L")l++;else if(b.res==="P")p++;if(b.res)pl+=bres(b);});return {w:w,l:l,p:p,pl:pl};}
+function cellTxt(t){return t.w+t.l+t.p?t.w+"-"+t.l+(t.p?"-"+t.p:"")+"  "+money(t.pl):"-";}
+function betTable(groups,labelFn,head){
+ var t=el("table");t.appendChild(el("thead",{},[el("tr",{},[head,"Spread","Over/Under","Crazy Trend","All"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
+ Object.keys(groups).sort().reverse().forEach(function(k){var g=groups[k];var cells=["ats","ou","crazy"].map(function(c){return sumBets(g.filter(function(b){return b.cat===c;}));});var all=sumBets(g);
+  tb.appendChild(el("tr",{},[el("td",{text:labelFn(k)})].concat(cells.concat([all]).map(function(c){return el("td",{class:c.pl>0?"pos":(c.pl<0?"neg":""),text:cellTxt(c)});}))));});
+ t.appendChild(tb);return el("div",{class:"card scroll"},[t]);}
 function betsView(){
  var v=document.getElementById("view");v.textContent="";
- var d=el("input",{placeholder:"Bet (team or total)","aria-label":"Bet",value:window._prefill||""});window._prefill="";
+ var pre=window._prefill||{};window._prefill=null;
+ var cat=el("select",{"aria-label":"Type of bet"});Object.keys(CATN).forEach(function(k){var o=el("option",{value:k,text:CATN[k]});if(pre.cat===k)o.selected=true;cat.appendChild(o);});
+ var d=el("input",{placeholder:"Bet (team or total)","aria-label":"Bet",value:pre.text||""});
+ var cf=el("input",{placeholder:"Conference","aria-label":"Conference",value:pre.conf||""});
  var o=el("input",{placeholder:"Odds",value:"-110",inputmode:"numeric","aria-label":"Odds"});
  var s=el("input",{placeholder:"Stake $",inputmode:"decimal","aria-label":"Stake in dollars"});
+ var msg=el("div",{class:"meta",style:"margin:-4px 0 10px;min-height:18px"});
  var add=el("button",{class:"btn pri",text:"Add bet"});
- add.onclick=function(){var odds=parseFloat(o.value),st=parseFloat(s.value);if(!d.value.trim()||!(st>0)||!odds||Math.abs(odds)<100)return;BETS.unshift({id:Date.now(),d:d.value.trim(),odds:odds,stake:st,res:""});save("ceb_bets",BETS);betsView();};
- v.appendChild(el("div",{class:"form"},[d,o,s,add]));
- var staked=0,profit=0,w=0,l=0;
- BETS.forEach(function(b){if(b.res==="W"){w++;staked+=b.stake;profit+=payout(b.stake,b.odds);}else if(b.res==="L"){l++;staked+=b.stake;profit-=b.stake;}else if(b.res==="P"){}});
- var g=el("div",{class:"tiles"});g.appendChild(tile(money(profit),"Profit / loss",profit>0?"pos":(profit<0?"neg":"")));g.appendChild(tile(w+"-"+l,"Record"));g.appendChild(tile(staked?(100*profit/staked).toFixed(1)+"%":"--","Return on money risked"));v.appendChild(g);
- if(!BETS.length){v.appendChild(el("div",{class:"empty",text:"No bets yet. Tap Add to My Bets on any pick, or type one in. Your bets are saved only in this browser."}));return;}
- BETS.forEach(function(b){var row=el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"grow"},[el("b",{text:b.d}),el("div",{class:"meta",text:money(b.stake)+" at "+(b.odds>0?"+":"")+b.odds+" | wins "+money(payout(b.stake,b.odds))})]),
-  el("div",{},[["W","Win"],["L","Loss"],["P","Push"]].map(function(x){var bt=el("button",{class:"btn"+(b.res===x[0]?" pri":""),text:x[1],style:"margin-left:4px"});bt.onclick=function(){b.res=b.res===x[0]?"":x[0];save("ceb_bets",BETS);betsView();};return bt;}).concat([(function(){var bt=el("button",{class:"btn",text:"x","aria-label":"Delete",style:"margin-left:4px"});bt.onclick=function(){BETS=BETS.filter(function(z){return z.id!==b.id;});save("ceb_bets",BETS);betsView();};return bt;})()]))])]);v.appendChild(row);});
+ add.onclick=function(){var odds=num(o.value),st=num(s.value);
+  if(!d.value.trim()){msg.textContent="Type what you bet on.";return;}
+  if(!(st>0)){msg.textContent="Type your stake in dollars, like 10.";return;}
+  if(!odds||Math.abs(odds)<100){msg.textContent="Odds look like -110 or +150.";return;}
+  BETS.unshift({id:Date.now(),ts:new Date().toISOString(),cat:cat.value,d:d.value.trim(),conf:cf.value.trim()||"Other",odds:odds,stake:st,res:""});save("ceb_bets",BETS);betsView();};
+ v.appendChild(el("div",{class:"form"},[cat,d,cf,o,s,add]));v.appendChild(msg);
+ var thisM=mkey(new Date()),limit=load("ceb_limit",0);
+ var mine=BETS.filter(function(b){return b.ts&&mkey(b.ts)===thisM;}),stakedM=mine.reduce(function(a,b){return a+b.stake;},0);
+ var tot=sumBets(BETS),open=BETS.filter(function(b){return !b.res;}).length;
+ var lim=el("input",{placeholder:"Monthly limit $",inputmode:"decimal","aria-label":"Monthly limit in dollars",value:limit||"",style:"width:130px"});
+ lim.onchange=function(){save("ceb_limit",num(lim.value)||0);betsView();};
+ var g=el("div",{class:"tiles"});g.appendChild(tile(money(tot.pl),"Profit / loss",tot.pl>0?"pos":(tot.pl<0?"neg":"")));
+ g.appendChild(tile(tot.w+"-"+tot.l+(tot.p?"-"+tot.p:""),"Record ("+open+" open)"));
+ g.appendChild(el("div",{class:"tile"},[el("div",{class:"n "+(limit&&stakedM>limit?"neg":""),text:money(stakedM)}),el("div",{class:"l",text:"Staked this month"}),lim]));v.appendChild(g);
+ if(limit&&stakedM>limit)v.appendChild(el("div",{class:"warn",text:"You are over your monthly limit of "+money(limit)+"."}));
+ if(!BETS.length){v.appendChild(el("div",{class:"empty",text:"No bets yet. Tap Add to My Bets on any pick or trend, or type one in. Your bets are saved only in this browser on this device."}));}
+ else{
+  var byM={},byC={};BETS.forEach(function(b){(byM[b.ts?mkey(b.ts):"0000-00"]=byM[b.ts?mkey(b.ts):"0000-00"]||[]).push(b);(byC[b.conf||"Other"]=byC[b.conf||"Other"]||[]).push(b);});
+  var mode=window._bm||"month";var tg=el("div",{class:"filters"});[["month","By month"],["conf","By conference"],["list","All bets"]].forEach(function(x){var b=el("button",{class:"btn"+(mode===x[0]?" pri":""),text:x[1]});b.onclick=function(){window._bm=x[0];betsView();};tg.appendChild(b);});v.appendChild(tg);
+  if(mode==="month")v.appendChild(betTable(byM,function(k){return k==="0000-00"?"Older":mlabel(k);},"Month"));
+  else if(mode==="conf")v.appendChild(betTable(byC,function(k){return k;},"Conference"));
+  else BETS.forEach(function(b){var when=b.ts?new Date(b.ts).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";
+   v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"grow"},[el("b",{text:b.d}),el("span",{class:"tag",text:CATN[b.cat]||"Bet"}),el("div",{class:"meta",text:when+" | "+(b.conf||"Other")+" | "+money(b.stake)+" at "+(b.odds>0?"+":"")+b.odds+" | wins "+money(payout(b.stake,b.odds))})]),
+    el("div",{},[["W","Win"],["L","Loss"],["P","Push"]].map(function(x){var bt=el("button",{class:"btn"+(b.res===x[0]?" pri":""),text:x[1],style:"margin-left:4px"});bt.onclick=function(){b.res=b.res===x[0]?"":x[0];save("ceb_bets",BETS);betsView();};return bt;}).concat([(function(){var bt=el("button",{class:"btn",text:"x","aria-label":"Delete",style:"margin-left:4px"});bt.onclick=function(){BETS=BETS.filter(function(z){return z.id!==b.id;});save("ceb_bets",BETS);betsView();};return bt;})()]))])]));});
+ }
+ var ex=el("div",{style:"margin-top:16px"});var eb=el("button",{class:"btn",text:"Back up my bets"});eb.onclick=function(){try{var bl=new Blob([JSON.stringify(BETS)],{type:"application/json"});var a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download="my-bets-backup.json";a.click();}catch(e){}};
+ var imp=el("input",{type:"file",accept:".json","aria-label":"Restore bets from a backup file"});imp.onchange=function(){var f=imp.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var a=JSON.parse(r.result);if(Array.isArray(a)){BETS=a;save("ceb_bets",BETS);betsView();}}catch(e){}};r.readAsText(f);};
+ ex.appendChild(eb);ex.appendChild(el("span",{class:"meta",text:"  Restore: "}));ex.appendChild(imp);v.appendChild(ex);
 }
 function render(){if(!D)return;if(cur==="ats"||cur==="ou")picksView(cur);else if(cur==="tr")trendsView();else if(cur==="rec")recView();else if(cur==="rules")rulesView();else betsView();}
 (function(){var h=(location.hash||"").slice(1);if(TABS.some(function(t){return t[0]===h;}))cur=h;tabs();

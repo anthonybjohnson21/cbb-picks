@@ -275,9 +275,10 @@ def update_log(log, picks, G, now):
     for p in picks:
         if (p['id'], p['kind']) not in have:
             log.append(dict(id=p['id'], kind=p['kind'], pick=p['pick'], team=p['team'], line=p['line'], matchup=p['matchup'], date=p['date'], tip=p['tip'],
-                            score=p['score'], n=p['n'], rules=[r['id'] for r in p['rules']], seen=now.isoformat(), result=None))
+                            score=p['score'], n=p['n'], conf=p['conf'], rules=[r['id'] for r in p['rules']], seen=now.isoformat(), result=None))
     gi = G.drop_duplicates('id').set_index('id')
     for e in log:
+        if 'conf' not in e and e['id'] in gi.index: e['conf'] = gi.loc[e['id'], 'homeConference'] or 'Other'
         if e['result'] is not None: continue
         if e['id'] in gi.index and gi.loc[e['id'], 'status'] == 'final' and pd.notna(gi.loc[e['id'], 'homePoints']):
             g = gi.loc[e['id']]
@@ -301,5 +302,10 @@ def record(log):
     for k in ('ats', 'ou'): out[k] = tally([e for e in done if e['kind'] == k])
     out['tier'] = {str(t): tally([e for e in done if min(e['n'], 3) == t]) for t in (1, 2, 3)}
     out['strong'] = tally([e for e in done if e['score'] >= 7])
+    def grp(key):
+        d = {}
+        for e in done: d.setdefault(key(e), []).append(e)
+        return {k: dict(ats=tally([e for e in v if e['kind'] == 'ats']), ou=tally([e for e in v if e['kind'] == 'ou']), all=tally(v)) for k, v in sorted(d.items())}
+    out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
     out['byrule'] = {str(r['id']): tally([e for e in done if r['id'] in e.get('rules', [])]) for r in RULES}
     return out
