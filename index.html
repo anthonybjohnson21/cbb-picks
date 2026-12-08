@@ -104,7 +104,7 @@ function trendsView(){
   v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:sec[1]}));
   if(!list.length){v.appendChild(el("div",{class:"meta",text:"Nothing unusual right now."}));return;}
   var key="tr_"+sec[0];var shown=showAll[key]?list:list.slice(0,5);
-  shown.forEach(function(t){v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(t.score)},[el("small",{text:"strength"})]),el("div",{class:"grow"},[el("p",{class:"pick",style:"font-size:16px",text:t.text}),el("div",{class:"meta",text:t.matchup+" | "+tipText(t)+" | "+t.conf}),(function(){var ab=el("button",{class:"btn pri",style:"margin-top:8px",text:"Add to My Bets"});ab.onclick=function(){cur="bets";window._prefill=t.matchup+" | "+t.text;tabs();render();};return ab;})()])])]));});
+  shown.forEach(function(t){v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(t.score)},[el("small",{text:"strength"})]),el("div",{class:"grow"},[el("p",{class:"pick",style:"font-size:16px",text:t.text}),el("div",{class:"meta",text:t.matchup+" | "+tipText(t)+" | "+t.conf})])])]));});
   if(list.length>5){var b=el("button",{class:"btn",text:showAll[key]?"Show top 5 only":"Show all "+list.length});b.onclick=function(){showAll[key]=!showAll[key];trendsView();};v.appendChild(b);}
  });
 }
