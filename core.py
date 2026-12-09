@@ -225,6 +225,8 @@ TIER = {1: (5, 'Games matching 1 of these rules won 53.8% over 10,506 past bets.
         2: (7, 'Games matching 2 rules won 57.6% over 2,312 past bets.'),
         3: (8, 'Games matching 3 or more rules won 59.5% over 697 past bets.')}
 
+GRADE = {4: (50.9, 2735), 5: (54.5, 4007), 6: (54.8, 3654), 7: (58.7, 1734), 8: (57.3, 954), 9: (60.3, 383), 10: (60.4, 48)}
+
 
 def make_picks(G, paused=()):
     S = side_rows(G); H = G[G.total.notna()].copy().reset_index(drop=True)
@@ -272,6 +274,7 @@ def make_picks(G, paused=()):
             oweak = bool(om <= OPP_WEAK)
             otext = f"{side.opp} has {'lost' if om < 0 else 'won'} by {abs(om):.1f} points per game on average this season."
             if oweak: sc = max(1, min(10, sc + 1))
+        if sc in GRADE: hist = f"Spread picks with this grade ({sc}) won {GRADE[sc][0]}% over {GRADE[sc][1]:,} past bets" + (" (small sample)." if GRADE[sc][1] < 100 else ".")
         picks.append(dict(kind='ats', id=int(gid), pick=f"{side.team} {line}", team=side.team, pickconf=side.conf if isinstance(side.conf, str) else 'Other',
                           line=tl, range=rng, score=sc, n=len(rs), hist=hist, form=form, formText=ftext, oweak=oweak, oppText=otext, rules=[rule_card(r) for r in rs], **common(g)))
     inupH = H.id.isin(up_ids).values
