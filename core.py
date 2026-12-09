@@ -332,7 +332,7 @@ def record(log):
         for e in done: d.setdefault(key(e), []).append(e)
         return {k: dict(ats=tally([e for e in v if e['kind'] == 'ats']), ou=tally([e for e in v if e['kind'] == 'ou']), all=tally(v)) for k, v in sorted(d.items())}
     out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
-    out['bydate'] = {k: v for k, v in list(grp(lambda e: e['date']).items())[-45:]}
+    out['bydate'] = {k: v for k, v in list(grp(lambda e: e['date']).items())[-7:]}
     out['byrule'] = {str(r['id']): tally([e for e in done if r['id'] in e.get('rules', [])]) for r in RULES}
     return out
 
@@ -393,7 +393,7 @@ def trend_record(tlog):
         return {k: dict(all=tally(v), ou=tally([e for e in v if e.get('ptype') == 'ou']), ats=tally([e for e in v if e.get('ptype') == 'ats']),
                         su=tally([e for e in v if e.get('ptype') == 'su'])) for k, v in sorted(d.items())}
     out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
-    out['bydate'] = {k: v for k, v in list(grp(lambda e: e['date']).items())[-45:]}
+    out['bydate'] = {k: v for k, v in list(grp(lambda e: e['date']).items())[-7:]}
     return out
 
 
