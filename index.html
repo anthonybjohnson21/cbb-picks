@@ -200,7 +200,7 @@ function rulesView(){
  D.rules.forEach(function(r){var pz=RS.paused&&RS.paused[String(r.id)];v.appendChild(el("div",{class:"card"},[el("b",{text:r.kind==="ATS"?"Spread":"Under"}),pz?el("span",{class:"tag neg",text:"PAUSED "+pz.since}):null,el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec}),live(r.id)]));});
 }
 function payout(stake,odds){return odds>0?stake*odds/100:stake*100/Math.abs(odds);}
-var CATN={ats:"Spread",ou:"Over/Under",crazy:"Crazy Trend",parlay:"Parlay (2-3 legs)"};
+var CATN={ats:"Spread",ou:"Over/Under",crazy:"Crazy Trend",ml:"Moneyline",parlay:"Parlay"};
 function confFor(text){var best=null,bi=1e9,t=String(text).toLowerCase(),TC=(D&&D.teamConf)||{};
  Object.keys(TC).forEach(function(k){var kl=k.toLowerCase(),i=t.indexOf(kl);while(i>=0){var a=i?t.charAt(i-1):" ",b=t.charAt(i+kl.length)||" ";if(!/[a-z]/.test(a)&&!/[a-z]/.test(b)){if(i<bi||(i===bi&&best&&k.length>best.length)){bi=i;best=k;}break;}i=t.indexOf(kl,i+1);}});
  return best?TC[best]:"";}
@@ -217,10 +217,97 @@ function bres(b){return b.res==="W"?payout(b.stake,b.odds):(b.res==="L"?-b.stake
 function sumBets(list){var w=0,l=0,p=0,pl=0;list.forEach(function(b){if(b.res==="W")w++;else if(b.res==="L")l++;else if(b.res==="P")p++;if(b.res)pl+=bres(b);});return {w:w,l:l,p:p,pl:pl};}
 function cellTxt(t){return t.w+t.l+t.p?t.w+"-"+t.l+(t.p?"-"+t.p:"")+"  "+money(t.pl):"-";}
 function betTable(groups,labelFn,head){
- var t=el("table");t.appendChild(el("thead",{},[el("tr",{},[head,"Spread","Over/Under","Crazy Trend","Parlay","All"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
- Object.keys(groups).sort().reverse().forEach(function(k){var g=groups[k];var cells=["ats","ou","crazy","parlay"].map(function(c){return sumBets(g.filter(function(b){return b.cat===c;}));});var all=sumBets(g);
+ var t=el("table");t.appendChild(el("thead",{},[el("tr",{},[head,"Spread","Over/Under","Crazy Trend","Moneyline","Parlay","All"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
+ Object.keys(groups).sort().reverse().forEach(function(k){var g=groups[k];var cells=["ats","ou","crazy","ml","parlay"].map(function(c){return sumBets(g.filter(function(b){return b.cat===c;}));});var all=sumBets(g);
   tb.appendChild(el("tr",{},[el("td",{text:labelFn(k)})].concat(cells.concat([all]).map(function(c){return el("td",{class:c.pl>0?"pos":(c.pl<0?"neg":""),text:cellTxt(c)});}))));});
  t.appendChild(tb);return el("div",{class:"card scroll"},[t]);}
+var SLIPMON={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+function slipDate(s){var m=/Placed:?\s*([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})(?:\s+at\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M))?/i.exec(s);if(!m)return null;var mo=SLIPMON[m[1].toLowerCase()];if(mo==null)return null;var h=m[4]?(+m[4]%12)+(/p/i.test(m[6])?12:0):12;return new Date(+m[3],mo,+m[2],h,m[5]?+m[5]:0).toISOString();}
+function slipAmt(s){var m=/\$\s?(\d[\d,]*\.?\d*)/.exec(s);return m?parseFloat(m[1].replace(/,/g,"")):0;}
+function slipClean(l){return l.replace(/^[©@®Y~”"'\)\(\]\[B8O0°•*]{1,4}\s+(?=[A-Za-z])/,"").replace(/\s+[^A-Za-z0-9.+\-%$]{1,3}$/,"").trim();}
+function slipSame(a,b){a=String(a).toLowerCase().replace(/[^a-z]/g,"");b=String(b).toLowerCase().replace(/[^a-z]/g,"");return a&&b&&(a===b||a.indexOf(b)>=0||b.indexOf(a)>=0);}
+function slipParse(text){
+ text=String(text).replace(/\blowa\b/g,"Iowa");
+ var lines=String(text).split(/\n/).map(function(l){return l.trim();}).filter(function(l){return l;}),blocks=[],cur=null;
+ function start(o){cur=o;cur.lines=[];cur.legs=[];blocks.push(cur);return cur;}
+ lines.forEach(function(raw){
+  var l=slipClean(raw),m;
+  if((m=/(\d)\s*[- ]?\s*pick\s+combo/i.exec(l))){var c=start({kind:"combo",n:+m[1]});var pm=/(\d{1,2})\s*%/.exec(l);if(pm)c.price=+pm[1];var am=slipAmt(l);if(am)c.hdr=am;if(/\bWon\b/.test(l))c.res="W";if(/\bLost\b/.test(l))c.res="L";return;}
+  if((m=/^(.*?[A-Za-z].*?)\s+([-+]\d+(?:\.\d+)?)\s*[|!Il]?\s*(\d{1,2})\s*%/.exec(l))||(m=/^((?:Over|Under))\s+(\d+(?:\.\d+)?)\s*[|!Il]?\s*(\d{1,2})\s*%/i.exec(l))){
+   var c2=start({kind:"single",price:+m[3]});c2.title=/^(over|under)$/i.test(m[1])?m[1]+" "+m[2]:m[1].trim()+" "+m[2];if(/\bWon\b/.test(l))c2.res="W";if(/\bLost\b/.test(l))c2.res="L";return;}
+  if(!/\b(at|to win|wins by|Bought|Paid)\b/i.test(l)&&(m=/^(.+?)\s+vs\.?\s+(.+)$/i.exec(l))&&!/\d{2}:\d{2}/.test(l)){start({kind:"pos",title:l});return;}
+  if(!cur)return;
+  cur.lines.push(l);
+  if(/\bWon\b/.test(l))cur.res="W";if(/\bLost\b/.test(l))cur.res="L";
+  if((m=/Bought\W*\$?\s*(\d[\d,]*\.?\d*)/i.exec(l)))cur.bought=parseFloat(m[1].replace(/,/g,""));
+  if((m=/Paid\W+\$?\s*(\d[\d,]*\.?\d*)/i.exec(l)))cur.paid=parseFloat(m[1].replace(/,/g,""));
+  if(/Placed/i.test(l)){var d=slipDate(l);if(d)cur.ts=d;}
+  if(/Alternate/i.test(l))cur.alt=l.replace(/[^A-Za-z ]/g,"").trim();
+  if(cur.kind==="pos"&&(m=/^(Yes|No)\W+(.+?)\s+\$\s?(\d[\d,]*\.?\d*)/i.exec(l))){cur.yn=m[1];cur.pickName=m[2].trim();cur.paid=parseFloat(m[3].replace(/,/g,""));}
+  var t=l.replace(/\s+\S*\d\S*\s*[AP]M$/i,"");
+  if((m=/^(.+?)\s+at\s+(.+)$/i.exec(t))&&!/pick combo/i.test(t)){cur.match=[m[1].trim(),m[2].trim()];return;}
+  if(cur.kind==="combo"&&!cur.legsText&&/,/.test(l)&&!/Bought|Paid|Position|Share|Placed/i.test(l)){cur.legsText=l;return;}
+  var lg;
+  if((lg=/^(.+?)\s+to win$/i.exec(l)))cur.legs.push(lg[1].trim()+" to win");
+  else if((lg=/^No\W+(.+?)\s+wins by over\s+([\d.]+)\s+points/i.exec(l))){var other=cur.match?(slipSame(cur.match[0],lg[1])?cur.match[1]:cur.match[0]):null;cur.legs.push(other?other+" +"+lg[2]:lg[1]+" wins by over "+lg[2]+" (No)");}
+  else if((lg=/^(.+?)\s+wins by over\s+([\d.]+)\s+points/i.exec(l)))cur.legs.push(lg[1].trim()+" -"+lg[2]);
+  else if((lg=/^(Over|Under)\s+([\d.]+)\s+points/i.exec(l)))cur.legs.push(lg[1]+" "+lg[2]+(cur.match?" ("+cur.match[0]+" at "+cur.match[1]+")":""));
+ });
+ var out=[];
+ blocks.forEach(function(b){
+  var r={cat:"ats",d:"",stake:b.bought||0,paid:b.paid||0,res:b.res||"",price:b.price||0,ts:b.ts||null,odds:""};
+  if(b.kind==="single"){r.d=b.title+(b.alt?" ("+b.alt+")":"");r.cat=/^(over|under)/i.test(b.title)?"ou":"ats";}
+  else if(b.kind==="combo"){var L=b.legsText?b.legsText.split(/\s*,\s*/):b.legs;if(!L.length)return;r.d=L.join("  +  ");r.cat="parlay";if(b.hdr&&!r.paid){r.paid=b.hdr;if(!r.res)r.res="W";}}
+  else if(b.kind==="pos"){if(!b.pickName)return;var vs=/^(.+?)\s+vs\.?\s+(.+)$/i.exec(b.title),opp=vs?(slipSame(vs[1],b.pickName)?vs[2]:vs[1]):"";r.d=/^yes/i.test(b.yn)?b.pickName+" to win"+(opp?" vs "+opp:""):(opp||"Other")+" to win (No on "+b.pickName+")";r.cat="ml";if(!r.res)r.res=r.paid>0?"W":"";}
+  if(!r.d)return;
+  if(r.stake>0&&r.paid>0&&r.res==="W"&&r.paid>r.stake){var dec=r.paid/r.stake;r.odds=String(dec>=2?"+"+Math.round((dec-1)*100):Math.round(-100/(dec-1)));}
+  else if(r.price)r.odds=r.price+"%";
+  if(b.kind==="combo"&&b.legs.length&&!b.legsText)r.d=b.legs.join("  +  ");
+  out.push(r);});
+ return out;}
+function slipPrep(file){return new Promise(function(ok,bad){var img=new Image(),u=URL.createObjectURL(file);img.onload=function(){var sc=img.width<1300?2:1,c=document.createElement("canvas");c.width=img.width*sc;c.height=img.height*sc;var x=c.getContext("2d");x.drawImage(img,0,0,c.width,c.height);var d=x.getImageData(0,0,c.width,c.height),p=d.data,sum=0,i,n=0;for(i=0;i<p.length;i+=16){sum+=p[i]*.3+p[i+1]*.59+p[i+2]*.11;n++;}var dark=sum/n<128;for(i=0;i<p.length;i+=4){var g=p[i]*.3+p[i+1]*.59+p[i+2]*.11;if(dark)g=255-g;p[i]=p[i+1]=p[i+2]=g;}x.putImageData(d,0,0);URL.revokeObjectURL(u);ok(c);};img.onerror=function(){bad(new Error("Could not open that picture."));};img.src=u;});}
+var _tess=null;
+function slipLoad(){if(window.Tesseract)return Promise.resolve();if(_tess)return _tess;_tess=new Promise(function(ok,bad){var s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";s.onload=ok;s.onerror=function(){_tess=null;bad(new Error("The picture reader could not load. It needs an internet connection."));};document.head.appendChild(s);});return _tess;}
+function slipOCR(canvas){return slipLoad().then(function(){return window.Tesseract.createWorker("eng");}).then(function(w){return w.setParameters({tessedit_pageseg_mode:"6"}).then(function(){return w.recognize(canvas);}).then(function(r){return w.terminate().then(function(){return r.data.text;});});});}
+function slipRows(host,list,msg){
+ host.textContent="";var rows=[];
+ list.forEach(function(r){
+  var dup=BETS.some(function(b){return b.d===r.d&&(!r.stake||b.stake===r.stake);});
+  var ck=el("input",{type:"checkbox","aria-label":"Add this bet"});ck.checked=!dup;
+  var d=el("input",{value:r.d,"aria-label":"Bet",style:"flex:1;min-width:0"});
+  var cat=el("select",{"aria-label":"Type of bet"});Object.keys(CATN).forEach(function(k){var o=el("option",{value:k,text:CATN[k]});if(k===r.cat)o.selected=true;cat.appendChild(o);});
+  var st=el("input",{placeholder:"Stake $",inputmode:"decimal",value:r.stake?String(r.stake):"","aria-label":"Stake",style:"width:90px"});
+  var od=el("input",{placeholder:"Odds",value:r.odds,"aria-label":"Odds",style:"width:90px"});
+  var pd=el("input",{placeholder:"Paid out $",inputmode:"decimal",value:r.paid?String(r.paid):"","aria-label":"Total paid out",style:"width:100px"});
+  var rs=el("select",{"aria-label":"Result"});[["","Open"],["W","Win"],["L","Loss"],["P","Push"]].forEach(function(x){var o=el("option",{value:x[0],text:x[1]});if(x[0]===r.res)o.selected=true;rs.appendChild(o);});
+  var cf=el("input",{placeholder:"Conference (auto)","aria-label":"Conference",style:"width:140px"});
+  rows.push({ck:ck,d:d,cat:cat,st:st,od:od,pd:pd,rs:rs,cf:cf,ts:r.ts});
+  host.appendChild(el("div",{class:"card",style:"margin:8px 0"},[
+   el("div",{style:"display:flex;gap:8px;align-items:center"},[ck,d]),
+   el("div",{style:"display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"},[cat,st,od,pd,rs,cf]),
+   dup?el("div",{class:"meta",text:"Looks like this bet may already be in My Bets, so it is not ticked."}):null]));});
+ var add=el("button",{class:"btn pri",text:"Add ticked bets"});
+ add.onclick=function(){var made=[],i,r;
+  for(i=0;i<rows.length;i++){r=rows[i];if(!r.ck.checked)continue;
+   var stake=num(r.st.value),paid=num(r.pd.value)||0,odds=parseOdds(r.od.value);
+   if(!r.d.value.trim()){msg.textContent="One bet has no description.";return;}
+   if(!(stake>0)){msg.textContent="Type the stake for: "+r.d.value;return;}
+   if(!odds&&paid>stake){odds=toAm(paid/stake);}
+   if(!odds){msg.textContent="Type the odds for: "+r.d.value+" (like -110, +150 or 52%).";return;}
+   made.push({id:Date.now()+i,upd:Date.now(),ts:r.ts||new Date().toISOString(),cat:r.cat.value,d:r.d.value.trim(),conf:r.cf.value.trim()||(r.cat.value==="parlay"?"Parlay":(confFor(r.d.value)||"Other")),odds:odds,stake:stake,res:r.rs.value});}
+  if(!made.length){msg.textContent="Tick at least one bet.";return;}
+  made.reverse().forEach(function(b){BETS.unshift(b);});persist();betsView();};
+ host.appendChild(add);}
+function slipCard(){
+ var msg=el("div",{class:"meta",style:"min-height:18px;margin-top:6px"}),host=el("div");
+ var f=el("input",{type:"file",accept:"image/*",multiple:"multiple","aria-label":"Choose bet slip screenshots"});
+ f.onchange=function(){var files=Array.prototype.slice.call(f.files||[]);if(!files.length)return;host.textContent="";var all=[],raw=[],i=0;
+  function next(){if(i>=files.length){if(!all.length){msg.textContent="I could not find a bet in that picture. Try a clearer screenshot of the bet slip, or type it in.";host.appendChild(el("details",{},[el("summary",{text:"What the reader saw"}),el("pre",{style:"white-space:pre-wrap;font-size:12px",text:raw.join("\n----\n")})]));return;}
+    msg.textContent="Check every number before you add. The reader can misread digits.";slipRows(host,all,msg);return;}
+   msg.textContent="Reading picture "+(i+1)+" of "+files.length+(i===0?" (the first time takes longer)":"")+"...";
+   slipPrep(files[i]).then(slipOCR).then(function(t){raw.push(t);all=all.concat(slipParse(t));i++;next();}).catch(function(e){msg.textContent=(e&&e.message)||"Could not read that picture.";});}
+  next();};
+ return el("div",{class:"card"},[el("b",{text:"Add bets from a screenshot"}),el("div",{class:"meta",style:"margin:4px 0 8px",text:"Choose one or more bet slip screenshots (DraftKings or similar). You get to check and fix everything before anything is saved."}),f,msg,host]);}
 function betsView(){
  var v=document.getElementById("view");v.textContent="";
  var pre=window._prefill||{};window._prefill=null;
@@ -228,6 +315,7 @@ function betsView(){
  cat.onchange=function(){window._prefill={cat:cat.value};betsView();};
  var msg=el("div",{class:"meta",style:"margin:-4px 0 10px;min-height:18px"});
  var isP=pre.cat==="parlay";
+ v.appendChild(slipCard());
  if(!isP){
   var d=el("input",{placeholder:"Bet (team or total), like Indiana +1.5","aria-label":"Bet",value:pre.text||""});
   var cf=el("input",{placeholder:"Conference (fills in by itself)","aria-label":"Conference",value:pre.conf||""});
