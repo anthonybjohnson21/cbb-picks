@@ -150,24 +150,43 @@ function earlier(v,kind){
   v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(e.score),style:"opacity:.75"},[el("small",{text:"of 10"})]),el("div",{class:"grow"},[el("p",{class:"pick",text:e.pick}),resChip(e),
    el("div",{class:"meta",text:e.matchup+" | "+tipText(e)+" | "+(e.conf||"")}),e.final?el("div",{class:"meta",text:"Final: "+e.final}):null,el("div",{class:"meta",text:e.n+" rule"+(e.n>1?"s":"")+" matched when first picked"})])]),why,el("div",{style:"margin-top:8px"},[ab])]));});
 }
+function trendChip(t){var r=t.result;return el("span",{class:"tag "+(r==="W"||r==="L"?r:""),text:r==="W"?"Trend held":(r==="L"?"Trend did not hold":(r==="P"?"Push":(r==="V"?"No line to grade":"Waiting for final")))});}
 function trendsEarlier(v){
  var list=D.trendsRecent||[];if(!list.length)return;
  v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:22px 0 10px",text:"Earlier trends (last 24 hours)"}));
  list.forEach(function(t){var ab=el("button",{class:"btn",style:"margin-top:8px",text:"Add to My Bets"});ab.onclick=function(){cur="bets";window._prefill={text:t.matchup+" | "+t.text,cat:"crazy",conf:t.conf};tabs();render();};
-  v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(t.score),style:"opacity:.75"},[el("small",{text:"strength"})]),el("div",{class:"grow"},[el("p",{class:"pick",style:"font-size:16px",text:t.text}),el("div",{class:"meta",text:t.matchup+" | "+tipText(t)+" | "+t.conf}),ab])])]));});
+  v.appendChild(el("div",{class:"card"},[el("div",{class:"row"},[el("div",{class:"score",text:String(t.score),style:"opacity:.75"},[el("small",{text:"strength"})]),el("div",{class:"grow"},[el("p",{class:"pick",style:"font-size:16px",text:t.text}),trendChip(t),el("div",{class:"meta",text:t.matchup+" | "+tipText(t)+" | "+t.conf}),ab])])]));});
 }
 function recBreak(v,r){
  var TR=D.trendRecord||{};
  [["bymonth","By month",function(k){return mlabel(k);}],["byconf","By conference",function(k){return k;}]].forEach(function(x){var G=r[x[0]]||{},TT=TR[x[0]]||{};var keys=Array.from(new Set(Object.keys(G).concat(Object.keys(TT)))).sort();if(!keys.length)return;
   var E={w:0,l:0,p:0,pct:null,units:0};
-  var t=el("table");t.appendChild(el("thead",{},[el("tr",{},[x[1],"Spread","Over/Under","Crazy Trends kept going","All picks"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
-  keys.reverse().forEach(function(k){var g=G[k]||{ats:E,ou:E,all:E};function c(z){return z.w+z.l+z.p?fmtRec(z)+(z.pct!=null?" ("+z.pct+"%)":""):"-";}
-   tb.appendChild(el("tr",{},[el("td",{text:x[2](k)}),el("td",{text:c(g.ats)}),el("td",{text:c(g.ou)}),el("td",{text:TT[k]?c(TT[k]):"-"}),el("td",{class:g.all.units>0?"pos":(g.all.units<0?"neg":""),text:c(g.all)+"  "+sgn(g.all.units,1)+"u"})]));});
+  var t=el("table");t.appendChild(el("thead",{},[el("tr",{},[x[1],"Spread picks","Over/Under picks","Trends: Over/Under","Trends: Spread","Trends: team wins","All picks"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
+  keys.reverse().forEach(function(k){var g=G[k]||{ats:E,ou:E,all:E},tk=TT[k]||{};function c(z){z=z||E;return z.w+z.l+z.p?fmtRec(z)+(z.pct!=null?" ("+z.pct+"%)":""):"-";}
+   tb.appendChild(el("tr",{},[el("td",{text:x[2](k)}),el("td",{text:c(g.ats)}),el("td",{text:c(g.ou)}),el("td",{text:c(tk.ou)}),el("td",{text:c(tk.ats)}),el("td",{text:c(tk.su)}),el("td",{class:g.all.units>0?"pos":(g.all.units<0?"neg":""),text:c(g.all)+"  "+sgn(g.all.units,1)+"u"})]));});
   t.appendChild(tb);v.appendChild(el("div",{class:"card scroll"},[t]));});
- v.appendChild(el("div",{class:"meta",style:"margin-bottom:12px",text:"Crazy Trends are not bets. 'Kept going' counts a trend as held when it continued in the next game, for example the team covered again or the total went the same way again. We tested this on 15 seasons and it did not beat chance, so expect about 50%."}));
+ v.appendChild(el("div",{class:"meta",style:"margin-bottom:12px",text:"The Trends columns are not your bets. A trend counts as a win when it held in the next game: the team covered again, the total went the same way again, or the team won again. Trends: Over/Under and Spread are graded against the posted line. Team wins has no line, so it is not a betting result. We tested trends on 15 seasons and they did not beat chance, so expect about 50%."}));
 }
 function tile(n,l,cls){return el("div",{class:"tile"},[el("div",{class:"n "+(cls||""),text:n}),el("div",{class:"l",text:l})]);}
 function fmtRec(t){return t.w+"-"+t.l+(t.p?"-"+t.p:"");}
+function nightlyCard(v,r){
+ var B=r.bydate||{},T=(D.trendRecord||{}).bydate||{},dates=Object.keys(B).sort();if(!dates.length)return;
+ function c(z){z=z||{w:0,l:0,p:0,pct:null};return z.w+z.l+z.p?fmtRec(z)+(z.pct!=null?" ("+z.pct+"%)":""):"-";}
+ var last=dates[dates.length-1],b=B[last].all,tk=(T[last]||{}).all;
+ var box=el("div",{class:"card"},[el("b",{text:"Latest night with graded games: "+last}),
+  el("div",{class:"meta",style:"margin:4px 0 8px",text:"Picks "+c(b)+"  "+sgn(b.units,1)+"u   |   Trends "+c(tk)+" (Overs "+c((T[last]||{}).over)+", Unders "+c((T[last]||{}).under)+", Spread "+c((T[last]||{}).ats)+", Team wins "+c((T[last]||{}).su)+")"})]);
+ (D.recent||[]).filter(function(e){return e.date===last;}).forEach(function(e){box.appendChild(el("div",{class:"meta",style:"margin:3px 0"},[el("span",{class:"tag "+(e.result||""),text:e.result==="W"?"Win":(e.result==="L"?"Loss":"Push")}),document.createTextNode(" "+e.pick+" | "+(e.final||""))]));});
+ v.appendChild(box);
+ var t=el("table");t.appendChild(el("thead",{},[el("tr",{},["Night","Picks","Units","Over/Under picks","Trends held"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
+ dates.slice().reverse().forEach(function(k){var g=B[k];tb.appendChild(el("tr",{},[el("td",{text:k}),el("td",{text:c(g.all)}),el("td",{class:g.all.units>0?"pos":(g.all.units<0?"neg":""),text:sgn(g.all.units,1)+"u"}),el("td",{text:c(g.ou)}),el("td",{text:c((T[k]||{}).all)})]));});
+ t.appendChild(tb);v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 8px",text:"Every night"}));v.appendChild(el("div",{class:"card scroll"},[t]));}
+function ruleBoard(v,r){
+ var t=el("table");t.appendChild(el("thead",{},[el("tr",{},["Rule","Type","Live record","Win %","Units","Past test"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
+ var RS=(D.ruleState&&D.ruleState.paused)||{};
+ D.rules.forEach(function(x){var z=(r.byrule||{})[String(x.id)]||{w:0,l:0,p:0,pct:null,units:0};
+  tb.appendChild(el("tr",{},[el("td",{text:"#"+(x.id+1)+(RS[String(x.id)]?" (paused)":"")}),el("td",{text:x.kind==="ATS"?"Spread":"Under"}),el("td",{text:z.w+z.l?fmtRec(z):"-"}),el("td",{text:z.pct==null?"--":z.pct+"%"}),el("td",{class:z.units>0?"pos":(z.units<0?"neg":""),text:z.w+z.l?sgn(z.units,1)+"u":"-"}),el("td",{text:x.rec+" ("+x.pct+"%)"})]));});
+ t.appendChild(tb);v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 8px",text:"Rule scoreboard (live record of each rule)"}));v.appendChild(el("div",{class:"card scroll"},[t]));
+ v.appendChild(el("div",{class:"meta",style:"margin-bottom:12px",text:"A pick that matches several rules counts toward each of them. Rule numbers match the Rules tab. Past test is the newest never-used-to-pick period."}));}
 function recView(){
  var v=document.getElementById("view");v.textContent="";var r=D.record,a=r.all;
  var pct=a.pct==null?"--":a.pct+"%";
@@ -176,12 +195,14 @@ function recView(){
  g.appendChild(tile(sgn(a.units,1)+"u","Units at -110 (1u = 1 flat bet)",a.units>0?"pos":(a.units<0?"neg":"")));g.appendChild(tile(String(r.pending),"Picks waiting for final scores"));v.appendChild(g);
  var tr=D.trendRecord||{all:{w:0,l:0,p:0,pct:null}};
  if(!a.w&&!a.l)v.appendChild(el("div",{class:"card"},[el("b",{text:"The record starts now. "}),el("span",{text:"Every pick is saved the first time it appears, with its line, then graded against the final score automatically. Nothing is added or removed afterward."})]));
+ nightlyCard(v,r);
  var t=el("table");t.appendChild(el("thead",{},[el("tr",{},["Group","Record","Win %","Units"].map(function(h){return el("th",{text:h});}))]));
  var tb=el("tbody");
- [["Spread picks",r.ats],["Over/Under picks",r.ou],["1 rule matched (score 5)",r.tier["1"]],["2 rules matched (score 7)",r.tier["2"]],["3+ rules matched (score 8)",r.tier["3"]],["Score 7 and up",r.strong],["Opponent is weak (+1 point)",(r.opp||{}).weak||{w:0,l:0,p:0,pct:null,units:0}],["Opponent not weak",(r.opp||{}).other||{w:0,l:0,p:0,pct:null,units:0}],["Team cold against the spread (+1 point)",(r.form||{}).cold||{w:0,l:0,p:0,pct:null,units:0}],["Team hot against the spread (-1 point)",(r.form||{}).hot||{w:0,l:0,p:0,pct:null,units:0}],["Crazy Trends: trend kept going",tr.all],["Crazy Trends: Over/Under trends",tr.ou||tr.all],["Crazy Trends: spread trends",tr.ats||tr.all],["Crazy Trends: team wins (no spread)",tr.su||tr.all],["Crazy Trends: head-to-head",tr.h2h||tr.all],["Crazy Trends: team streaks",tr.streak||tr.all]].forEach(function(x){
+ [["Spread picks",r.ats],["Over/Under picks (Unders only, no Over rules yet)",r.ou],["1 rule matched (score 5)",r.tier["1"]],["2 rules matched (score 7)",r.tier["2"]],["3+ rules matched (score 8)",r.tier["3"]],["Score 7 and up",r.strong],["Opponent is weak (+1 point)",(r.opp||{}).weak||{w:0,l:0,p:0,pct:null,units:0}],["Opponent not weak",(r.opp||{}).other||{w:0,l:0,p:0,pct:null,units:0}],["Team cold against the spread (+1 point)",(r.form||{}).cold||{w:0,l:0,p:0,pct:null,units:0}],["Team hot against the spread (-1 point)",(r.form||{}).hot||{w:0,l:0,p:0,pct:null,units:0}],["Crazy Trends: all trends that held",tr.all],["Crazy Trends: Over/Under trends",tr.ou||tr.all],["Crazy Trends: Overs only",tr.over||{w:0,l:0,p:0,pct:null}],["Crazy Trends: Unders only",tr.under||{w:0,l:0,p:0,pct:null}],["Crazy Trends: spread trends",tr.ats||tr.all],["Crazy Trends: team wins (no spread)",tr.su||tr.all],["Crazy Trends: head-to-head (any type)",tr.h2h||tr.all],["Crazy Trends: team streaks (any type)",tr.streak||tr.all]].forEach(function(x){
   tb.appendChild(el("tr",{},[el("td",{text:x[0]}),el("td",{text:fmtRec(x[1])}),el("td",{text:x[1].pct==null?"--":x[1].pct+"%"}),el("td",{class:x[1].units>0?"pos":(x[1].units<0?"neg":""),text:x[1].units==null?"not a bet":sgn(x[1].units,1)+"u"})]));});
  t.appendChild(tb);v.appendChild(el("div",{class:"card scroll"},[t]));
  recBreak(v,r);
+ ruleBoard(v,r);
  if(D.recent.length){var t2=el("table");t2.appendChild(el("thead",{},[el("tr",{},["Game day","Pick","Final","Result"].map(function(h){return el("th",{text:h});}))]));var b2=el("tbody");
   D.recent.forEach(function(e){b2.appendChild(el("tr",{},[el("td",{text:e.date}),el("td",{text:e.pick+" ("+e.matchup+")"}),el("td",{text:e.final||""}),el("td",{class:e.result,text:e.result==="W"?"Win":(e.result==="L"?"Loss":"Push")})]));});
   t2.appendChild(b2);v.appendChild(el("div",{class:"card scroll"},[el("b",{text:"Latest graded picks"}),t2]));}
@@ -197,7 +218,7 @@ function rulesView(){
  var RS=D.ruleState||{paused:{},changes:[],lastReview:null};
  v.appendChild(el("div",{class:"card"},[el("b",{text:"Monthly review"}),el("div",{class:"meta",text:(RS.lastReview?"Last review: "+RS.lastReview+". ":"First review is on the 1st of next month. ")+"On the 1st of every month the system checks every rule. A rule with 100+ graded picks under 45% is paused, and you get a GitHub notification. A single rule matches only about 45 games a season, so most rules will say too early for a long time. New rules are never added automatically."})]));
  (RS.changes||[]).slice().reverse().forEach(function(c){v.appendChild(el("div",{class:"card"},[el("b",{text:c.date}),el("div",{class:"meta",text:c.text})]));});
- D.rules.forEach(function(r){var pz=RS.paused&&RS.paused[String(r.id)];v.appendChild(el("div",{class:"card"},[el("b",{text:r.kind==="ATS"?"Spread":"Under"}),pz?el("span",{class:"tag neg",text:"PAUSED "+pz.since}):null,el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec}),live(r.id)]));});
+ D.rules.forEach(function(r){var pz=RS.paused&&RS.paused[String(r.id)];v.appendChild(el("div",{class:"card"},[el("b",{text:"Rule #"+(r.id+1)+": "+(r.kind==="ATS"?"Spread":"Under")}),pz?el("span",{class:"tag neg",text:"PAUSED "+pz.since}):null,el("span",{class:"tag",text:"newest test period "+r.rec+" ("+r.pct+"%)"}),el("p",{style:"margin:8px 0 0",text:r.text}),el("div",{class:"meta",text:"All 15 seasons: "+r.allrec}),live(r.id)]));});
 }
 function payout(stake,odds){return odds>0?stake*odds/100:stake*100/Math.abs(odds);}
 var CATN={ats:"Spread",ou:"Over/Under",crazy:"Crazy Trend",ml:"Moneyline",parlay:"Parlay"};

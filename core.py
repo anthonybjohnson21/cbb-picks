@@ -332,15 +332,41 @@ def record(log):
         for e in done: d.setdefault(key(e), []).append(e)
         return {k: dict(ats=tally([e for e in v if e['kind'] == 'ats']), ou=tally([e for e in v if e['kind'] == 'ou']), all=tally(v)) for k, v in sorted(d.items())}
     out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
+    out['bydate'] = {k: v for k, v in list(grp(lambda e: e['date']).items())[-45:]}
     out['byrule'] = {str(r['id']): tally([e for e in done if r['id'] in e.get('rules', [])]) for r in RULES}
     return out
+
+
+def infer_trend(t):
+    """Early log entries were saved before we stored the team, direction and kind. Rebuild them from the sentence."""
+    s = t.get('text', ''); m = None
+    import re
+    if (m := re.match(r"^The total went (Over|Under) in \d+ of their last \d+ meetings", s)):
+        return dict(ptype='ou', team='', dir=1 if m.group(1) == 'Over' else -1, kind='ou')
+    if (m := re.match(r"^(.+?) covered the spread in \d+ of the last \d+ meetings", s)):
+        return dict(ptype='ats', team=m.group(1), dir=1, kind='ats')
+    if (m := re.match(r"^(.+?) has won the last \d+ meetings in a row", s)):
+        return dict(ptype='su', team=m.group(1), dir=1, kind='su')
+    if (m := re.match(r"^(.+?) has (covered|failed to cover) the spread in \d+ straight games", s)):
+        return dict(ptype='ats', team=m.group(1), dir=1 if m.group(2) == 'covered' else -1, kind='ats')
+    if (m := re.match(r"^(.+?) has seen the total go (Over|Under) in \d+ straight games", s)):
+        return dict(ptype='ou', team='', dir=1 if m.group(2) == 'Over' else -1, kind='ou')
+    if (m := re.match(r"^(.+?) has (won|lost) \d+ games in a row", s)):
+        return dict(ptype='su', team=m.group(1), dir=1 if m.group(2) == 'won' else -1, kind='su')
+    return None
 
 
 def grade_trends(tlog, G):
     """A trend 'held' if it continued in the next game (same team covers / same direction on the total / same team wins)."""
     gi = G.drop_duplicates('id').set_index('id')
     for t in tlog:
+        if 'ptype' not in t:
+            inf = infer_trend(t)
+            if inf: t.update(inf); t['backfilled'] = True
         if t.get('result') is not None or 'ptype' not in t: continue
+        if t['id'] in gi.index:       # old entries did not save the line: use the latest line we have for that game
+            if t.get('tt') is None and pd.notna(gi.loc[t['id'], 'total']): t['tt'] = float(gi.loc[t['id'], 'total'])
+            if t.get('sp') is None and pd.notna(gi.loc[t['id'], 'spread']): t['sp'] = float(gi.loc[t['id'], 'spread'])
         if t['id'] in gi.index and gi.loc[t['id'], 'status'] == 'final' and pd.notna(gi.loc[t['id'], 'homePoints']):
             g = gi.loc[t['id']]; home = t['team'] == g.homeTeam
             if t['ptype'] == 'ou':
@@ -359,12 +385,15 @@ def trend_record(tlog):
         return dict(w=w, l=l, p=p, pct=round(100 * w / (w + l), 1) if w + l else None)
     done = [e for e in tlog if e.get('result') in ('W', 'L', 'P')]
     out = dict(all=tally(done), h2h=tally([e for e in done if e['cat'] == 'h2h']), streak=tally([e for e in done if e['cat'] == 'streak']),
-               ou=tally([e for e in done if e.get('ptype') == 'ou']), ats=tally([e for e in done if e.get('ptype') == 'ats']), su=tally([e for e in done if e.get('ptype') == 'su']))
+               ou=tally([e for e in done if e.get('ptype') == 'ou']), ats=tally([e for e in done if e.get('ptype') == 'ats']), su=tally([e for e in done if e.get('ptype') == 'su']),
+               over=tally([e for e in done if e.get('ptype') == 'ou' and e.get('dir', 0) > 0]), under=tally([e for e in done if e.get('ptype') == 'ou' and e.get('dir', 0) < 0]))
     def grp(key):
         d = {}
         for e in done: d.setdefault(key(e), []).append(e)
-        return {k: tally(v) for k, v in sorted(d.items())}
+        return {k: dict(all=tally(v), ou=tally([e for e in v if e.get('ptype') == 'ou']), ats=tally([e for e in v if e.get('ptype') == 'ats']),
+                        su=tally([e for e in v if e.get('ptype') == 'su'])) for k, v in sorted(d.items())}
     out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
+    out['bydate'] = {k: v for k, v in list(grp(lambda e: e['date']).items())[-45:]}
     return out
 
 
