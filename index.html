@@ -250,10 +250,12 @@ function slipSame(a,b){a=String(a).toLowerCase().replace(/[^a-z]/g,"");b=String(
 function slipParse(text){
  text=String(text).replace(/\blowa\b/g,"Iowa");
  var lines=String(text).split(/\n/).map(function(l){return l.trim();}).filter(function(l){return l;}),blocks=[],cur=null;
- function start(o){cur=o;cur.lines=[];cur.legs=[];blocks.push(cur);return cur;}
+ var pp=0;
+ function start(o){cur=o;cur.lines=[];cur.legs=[];if(pp&&!o.price)o.price=pp;pp=0;blocks.push(cur);return cur;}
  lines.forEach(function(raw){
   var l=slipClean(raw),m;
-  if((m=/(\d)\s*[- ]?\s*pick\s+combo/i.exec(l))){var c=start({kind:"combo",n:+m[1]});var pm=/(\d{1,2})\s*%/.exec(l);if(pm)c.price=+pm[1];var am=slipAmt(l);if(am)c.hdr=am;if(/\bWon\b/.test(l))c.res="W";if(/\bLost\b/.test(l))c.res="L";return;}
+  if((m=/^Trade\s+Placed\W*(\d{1,2})\s*%/i.exec(l))){pp=+m[1];return;}
+  if((m=/(\d)\s*[- ]?\s*(?:pick|market)\s+combo/i.exec(l))){var c=start({kind:"combo",n:+m[1]});var pm=/(\d{1,2})\s*%/.exec(l);if(pm)c.price=+pm[1];var am=slipAmt(l);if(am)c.hdr=am;if(/\bWon\b/.test(l))c.res="W";if(/\bLost\b/.test(l))c.res="L";return;}
   if((m=/^(.*?[A-Za-z].*?)\s+([-+]\d+(?:\.\d+)?)\s*[|!Il]?\s*(\d{1,2})\s*%/.exec(l))||(m=/^((?:Over|Under))\s+(\d+(?:\.\d+)?)\s*[|!Il]?\s*(\d{1,2})\s*%/i.exec(l))){
    var c2=start({kind:"single",price:+m[3]});c2.title=/^(over|under)$/i.test(m[1])?m[1]+" "+m[2]:m[1].trim()+" "+m[2];if(/\bWon\b/.test(l))c2.res="W";if(/\bLost\b/.test(l))c2.res="L";return;}
   if(!/\b(at|to win|wins by|Bought|Paid)\b/i.test(l)&&(m=/^(.+?)\s+vs\.?\s+(.+)$/i.exec(l))&&!/\d{2}:\d{2}/.test(l)){start({kind:"pos",title:l});return;}
@@ -263,14 +265,21 @@ function slipParse(text){
   if((m=/Bought\W*\$?\s*(\d[\d,]*\.?\d*)/i.exec(l)))cur.bought=parseFloat(m[1].replace(/,/g,""));
   if((m=/Paid\W+\$?\s*(\d[\d,]*\.?\d*)/i.exec(l)))cur.paid=parseFloat(m[1].replace(/,/g,""));
   if(/Placed/i.test(l)){var d=slipDate(l);if(d)cur.ts=d;}
+  if((m=/^Total\W*\$\s?(\d[\d,]*\.?\d*)/i.exec(l)))cur.bought=parseFloat(m[1].replace(/,/g,""));
+  if((m=/^Cost\W*\$\s?(\d[\d,]*\.?\d*)/i.exec(l)))cur.bought=parseFloat(m[1].replace(/,/g,""));
+  if((m=/Max\s*Payout\W*\$?\s?(\d[\d,]*\.?\d*)/i.exec(l)))cur.potential=parseFloat(m[1].replace(/,/g,""));
+  if((m=/^Payout\W*\$\s?(\d[\d,]*\.?\d*)/i.exec(l)))cur.potential=parseFloat(m[1].replace(/,/g,""));
   if(/Alternate/i.test(l))cur.alt=l.replace(/[^A-Za-z ]/g,"").trim();
   if(cur.kind==="pos"&&(m=/^(Yes|No)\W+(.+?)\s+\$\s?(\d[\d,]*\.?\d*)/i.exec(l))){cur.yn=m[1];cur.pickName=m[2].trim();cur.paid=parseFloat(m[3].replace(/,/g,""));}
   var t=l.replace(/\s+\S*\d\S*\s*[AP]M$/i,"");
-  if((m=/^(.+?)\s+at\s+(.+)$/i.exec(t))&&!/pick combo/i.test(t)){cur.match=[m[1].trim(),m[2].trim()];return;}
+  if((m=/^(.+?)\s+(?:at|@)\s+(.+)$/i.exec(t))&&!/(pick|market) combo/i.test(t)){cur.match=[m[1].trim(),m[2].trim()];return;}
+  if(cur.kind==="combo"&&/^(to win|moneyline)$/i.test(l)){if(cur.pend){cur.legs.push(cur.pend+" to win");cur.pend=null;}return;}
+  if(cur.kind==="combo"&&/^(spread|total|point spread|total points)$/i.test(l)){if(cur.pend){cur.legs.push(cur.pend);cur.pend=null;}return;}
+  if(cur.kind==="combo"&&!/^(Total|Payout|View|Done|Order|Trade|Position|Share)\b/i.test(l)&&/^[A-Za-z]/.test(l)&&!/Bought|Paid|Won|Lost/.test(l)&&l.length<60&&!/(wins by|to win)/i.test(l)){cur.pend=l;}
   if(cur.kind==="combo"&&!cur.legsText&&/,/.test(l)&&!/Bought|Paid|Position|Share|Placed/i.test(l)){cur.legsText=l;return;}
   var lg;
   if((lg=/^(.+?)\s+to win$/i.exec(l)))cur.legs.push(lg[1].trim()+" to win");
-  else if((lg=/^No\W+(.+?)\s+wins by over\s+([\d.]+)\s+points/i.exec(l))){var other=cur.match?(slipSame(cur.match[0],lg[1])?cur.match[1]:cur.match[0]):null;cur.legs.push(other?other+" +"+lg[2]:lg[1]+" wins by over "+lg[2]+" (No)");}
+  else if((lg=/^No\W+(.+?)\s+wins by over\s+([\d.]+)\s+po/i.exec(l))){var other=cur.match?(slipSame(cur.match[0],lg[1])?cur.match[1]:cur.match[0]):null;cur.legs.push(other?other+" +"+lg[2]:lg[1]+" wins by over "+lg[2]+" (No)");}
   else if((lg=/^(.+?)\s+wins by over\s+([\d.]+)\s+points/i.exec(l)))cur.legs.push(lg[1].trim()+" -"+lg[2]);
   else if((lg=/^(Over|Under)\s+([\d.]+)\s+points/i.exec(l)))cur.legs.push(lg[1]+" "+lg[2]+(cur.match?" ("+cur.match[0]+" at "+cur.match[1]+")":""));
  });
@@ -282,6 +291,7 @@ function slipParse(text){
   else if(b.kind==="pos"){if(!b.pickName)return;var vs=/^(.+?)\s+vs\.?\s+(.+)$/i.exec(b.title),opp=vs?(slipSame(vs[1],b.pickName)?vs[2]:vs[1]):"";r.d=/^yes/i.test(b.yn)?b.pickName+" to win"+(opp?" vs "+opp:""):(opp||"Other")+" to win (No on "+b.pickName+")";r.cat="ml";if(!r.res)r.res=r.paid>0?"W":"";}
   if(!r.d)return;
   if(r.stake>0&&r.paid>0&&r.res==="W"&&r.paid>r.stake){var dec=r.paid/r.stake;r.odds=String(dec>=2?"+"+Math.round((dec-1)*100):Math.round(-100/(dec-1)));}
+  else if(b.potential&&r.stake>0&&b.potential>r.stake){var dd=b.potential/r.stake;r.odds="+"+Math.round((dd-1)*100);}
   else if(r.price)r.odds=r.price+"%";
   if(b.kind==="combo"&&b.legs.length&&!b.legsText)r.d=b.legs.join("  +  ");
   out.push(r);});
