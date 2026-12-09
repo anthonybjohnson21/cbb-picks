@@ -279,8 +279,8 @@ function slipParse(text){
   if(cur.kind==="combo"&&!cur.legsText&&/,/.test(l)&&!/Bought|Paid|Position|Share|Placed/i.test(l)){cur.legsText=l;return;}
   var lg;
   if((lg=/^(.+?)\s+to win$/i.exec(l)))cur.legs.push(lg[1].trim()+" to win");
-  else if((lg=/^No\W+(.+?)\s+wins by over\s+([\d.]+)\s+po/i.exec(l))){var other=cur.match?(slipSame(cur.match[0],lg[1])?cur.match[1]:cur.match[0]):null;cur.legs.push(other?other+" +"+lg[2]:lg[1]+" wins by over "+lg[2]+" (No)");}
-  else if((lg=/^(.+?)\s+wins by over\s+([\d.]+)\s+points/i.exec(l)))cur.legs.push(lg[1].trim()+" -"+lg[2]);
+  else if((lg=/^\W{0,3}\s*(?:\S{1,2}\s)?(No|Yes)\b\W{0,3}\s*(.+?)\s+wins?\s+by\s+over\s+([\d.]+)/i.exec(l))&&/^no$/i.test(lg[1])){var other=cur.match?(slipSame(cur.match[0],lg[2])?cur.match[1]:cur.match[0]):null;cur.legs.push(other?other+" +"+lg[3]:lg[2]+" wins by over "+lg[3]+" (No)");}
+  else if((lg=/^(.+?)\s+wins?\s+by\s+over\s+([\d.]+)/i.exec(l)))cur.legs.push(lg[1].replace(/^(Yes\W+)/i,"").trim()+" -"+lg[2]);
   else if((lg=/^(Over|Under)\s+([\d.]+)\s+points/i.exec(l)))cur.legs.push(lg[1]+" "+lg[2]+(cur.match?" ("+cur.match[0]+" at "+cur.match[1]+")":""));
  });
  var out=[];
