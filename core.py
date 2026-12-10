@@ -395,6 +395,13 @@ def trend_record(tlog):
         for e in done: d.setdefault(key(e), []).append(e)
         return {k: dict(all=tally(v), ou=tally([e for e in v if e.get('ptype') == 'ou']), ats=tally([e for e in v if e.get('ptype') == 'ats']),
                         su=tally([e for e in v if e.get('ptype') == 'su'])) for k, v in sorted(d.items())}
+    def size(e):
+        sp = e.get('sp')
+        if sp is None: return None
+        return 'big' if abs(sp) >= 10 else ('mid' if abs(sp) >= 5 else 'close')
+    out['bysize'] = {b: dict(all=tally([e for e in done if size(e) == b]), su=tally([e for e in done if size(e) == b and e.get('ptype') == 'su']),
+                             ats=tally([e for e in done if size(e) == b and e.get('ptype') == 'ats']), ou=tally([e for e in done if size(e) == b and e.get('ptype') == 'ou']))
+                     for b in ('big', 'mid', 'close')}
     out['bymonth'] = grp(lambda e: e['date'][:7]); out['byconf'] = grp(lambda e: e.get('conf') or 'Other')
     out['bydate'] = {k: v for k, v in list(grp(lambda e: e['date']).items())[-7:]}
     return out
