@@ -32,7 +32,12 @@ if not a.no_fetch:
     try:
         state = core.fetch_update(state, key, now)
     except Exception as ex:
-        stop('Data check FAILED: could not download data', [f"The data service did not respond correctly ({type(ex).__name__}). If this keeps happening, check that your API key is still valid and that you have not used up your request limit."])
+        code = getattr(ex, 'code', None)
+        hint = {401: 'The key was rejected (401). Check that the CBBD_API_KEY secret is correct and still valid.',
+                403: 'Access was refused (403). The key may be blocked or not allowed for this data.',
+                429: 'Too many requests (429). The monthly or daily request limit has probably been used up. Wait for it to reset or cut the number of runs.'}.get(code)
+        if hint is None and code and code >= 500: hint = f'The data service had a problem on its end ({code}). It usually clears up on its own.'
+        stop('Data check FAILED: could not download data', [f"The data service did not respond correctly ({type(ex).__name__}, status {code if code else 'none'}, {str(ex)[:120]}).", hint or "If this keeps happening, check that your API key is still valid and that you have not used up your request limit."])
 
 if a.mask_future:       # test only: pretend games after "now" have not been played yet
     for g in state['games']:
