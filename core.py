@@ -386,8 +386,9 @@ def trend_record(tlog):
     def tally(es):
         w = sum(e['result'] == 'W' for e in es); l = sum(e['result'] == 'L' for e in es); p = sum(e['result'] == 'P' for e in es)
         return dict(w=w, l=l, p=p, pct=round(100 * w / (w + l), 1) if w + l else None)
-    done = [e for e in tlog if e.get('result') in ('W', 'L', 'P')]
-    out = dict(all=tally(done), h2h=tally([e for e in done if e['cat'] == 'h2h']), streak=tally([e for e in done if e['cat'] == 'streak']),
+    done_all = [e for e in tlog if e.get('result') in ('W', 'L', 'P')]
+    done = [e for e in done_all if e.get('cat') != 'rest']      # rest spots are tracked on their own so the older trend numbers stay as they were
+    out = dict(rest=tally([e for e in done_all if e.get('cat') == 'rest']), all=tally(done), h2h=tally([e for e in done if e['cat'] == 'h2h']), streak=tally([e for e in done if e['cat'] == 'streak']),
                ou=tally([e for e in done if e.get('ptype') == 'ou']), ats=tally([e for e in done if e.get('ptype') == 'ats']), su=tally([e for e in done if e.get('ptype') == 'su']),
                over=tally([e for e in done if e.get('ptype') == 'ou' and e.get('dir', 0) > 0]), under=tally([e for e in done if e.get('ptype') == 'ou' and e.get('dir', 0) < 0]))
     def grp(key):
