@@ -3,12 +3,8 @@ name: Update picks
 on:
   schedule:
     - cron: "30 10 * * *"   # grades last night's games (4:30 am Central)
-    - cron: "37 11 * * *"   # backup grading run (5:37 am Central)
-    - cron: "7 13 * * *"    # backup grading run (7:07 am Central)
     - cron: "30 16 * * *"   # morning picks (10:30 am Central)
-    - cron: "41 17 * * *"   # backup morning picks (11:41 am Central)
     - cron: "15 22 * * *"   # evening picks (4:15 pm Central)
-    - cron: "26 23 * * *"   # backup evening picks (5:26 pm Central)
     - cron: "45 11 1 * *"   # monthly review on the 1st
   workflow_dispatch:        # lets you press "Run workflow" yourself
     inputs:
