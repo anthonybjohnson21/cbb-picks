@@ -77,6 +77,10 @@ tlog = load(root / 'trends_log.json', []); have = {(t['id'], t['text']) for t in
 for t in trend_list:
     if (t['id'], t['text']) not in have: tlog.append(dict(t, seen=now.isoformat()))
 tlog = core.grade_trends(tlog, G)
+try:
+    core.annotate_trends(trend_list, tlog, G)      # live record under each trend; a bonus, never stops the run
+except Exception as ex:
+    print('trend records skipped:', ex)
 tkeys = {(t['id'], t['text']) for t in trend_list}
 trends_recent = [t for t in tlog if t['tip'] > cut and (t['id'], t['text']) not in tkeys]
 teamconf = {}

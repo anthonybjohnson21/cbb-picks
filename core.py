@@ -408,6 +408,68 @@ def trend_record(tlog):
     return out
 
 
+# ------------------------------------------------------------------ live record shown under each Crazy Trend
+def _trend_bucket(ts):
+    """ts = the trend team's spread (positive = underdog, negative = favorite)."""
+    if ts > 0:
+        return 'underdog by ' + ('0.5-3.5' if ts < 4 else '4-9.5' if ts < 10 else '10-14.5' if ts < 15 else '15+')
+    f = -ts
+    return 'favorite by ' + ('15+' if f >= 15 else '10-14.5' if f >= 10 else '7-9.5' if f >= 7 else '3.5-6.5' if f >= 3.5 else '0-3')
+
+
+LONG_NOTES = {   # 15-season tests (see the Record tab notes); only the ones that were actually tested
+    ('streak', 1, 'underdog'): '15 seasons: an underdog on an 8+ game win streak covered 45.9% (277-327).',
+    ('h2h', 1, 'all'): '15 seasons: a team that won 5+ straight meetings covered 49.9%, no edge beyond the line.',
+    ('streak', -1, 'all'): '15 seasons: a team on an 8+ game losing streak covered 51.0%; as a 10-14.5 point underdog it covered 56.1%.',
+}
+
+
+def annotate_trends(trend_list, tlog, G):
+    """Add t['live'] to each trend: the live record of that kind of trend at that spread size, from trends_log."""
+    gi = G.drop_duplicates('id').set_index('id')
+    stats = {}; kinds = {}
+    seen = set()
+    for e in tlog:
+        if e.get('result') not in ('W', 'L', 'P') or e.get('cat') == 'rest': continue
+        k = (e['id'], e.get('team'), e['text'])
+        if k in seen: continue
+        seen.add(k)
+        key = (e['cat'], e.get('ptype'), e.get('dir'))
+        if e.get('ptype') != 'su':
+            r = stats.setdefault((key, None), dict(w=0, l=0)); r['w'] += e['result'] == 'W'; r['l'] += e['result'] == 'L'; continue
+        if e.get('sp') is None or e['id'] not in gi.index: continue
+        g = gi.loc[e['id']]
+        if g.status != 'final' or pd.isna(g.homePoints): continue
+        home = e['team'] == g.homeTeam
+        ts = e['sp'] if home else -e['sp']; m = g.m if home else -g.m
+        r = stats.setdefault((key, _trend_bucket(ts)), dict(w=0, l=0, cw=0, cl=0))
+        r['w'] += e['result'] == 'W'; r['l'] += e['result'] == 'L'
+        v = m + ts
+        if v != 0:
+            held = (v > 0) == (e['dir'] > 0)
+            r['cw'] += held; r['cl'] += not held
+    for t in trend_list:
+        key = (t['cat'], t.get('ptype'), t.get('dir'))
+        if t.get('ptype') != 'su':
+            r = stats.get((key, None))
+            if r and r['w'] + r['l']:
+                t['live'] = dict(text=f"Live this season, this kind of trend held {r['w']}-{r['l']}." + (' Only a few games so far.' if r['w'] + r['l'] < 20 else ''))
+            continue
+        if t.get('sp') is None or not t.get('team'): continue
+        home = t['team'] == t.get('home')
+        ts = t['sp'] if home else -t['sp']; b = _trend_bucket(ts)
+        r = stats.get((key, b), dict(w=0, l=0, cw=0, cl=0)); n = r['w'] + r['l']
+        win = t['dir'] > 0
+        kind = 'win streak' if t['cat'] == 'streak' and win else ('head-to-head win streak' if t['cat'] == 'h2h' else 'losing streak')
+        words = ('won outright', 'covered the spread') if win else ('lost outright', 'failed to cover')
+        txt = f"Live this season ({kind}, team is {'an' if ts > 0 else 'a'} {b}): {words[0]} {r['w']}-{r['l']}, {words[1]} {r['cw']}-{r['cl']}."
+        if n == 0: txt = f"Live this season ({kind}, team is {'an' if ts > 0 else 'a'} {b}): no games yet at this spread size."
+        elif n < 20: txt += f" Only {n} game{'s' if n != 1 else ''} so far."
+        note = LONG_NOTES.get((t['cat'], t['dir'], 'underdog' if ts > 0 else 'x')) or LONG_NOTES.get((t['cat'], t['dir'], 'all'))
+        t['live'] = dict(text=txt + ((' ' + note) if note else ''))
+    return trend_list
+
+
 # ------------------------------------------------------------------ monthly review (runs on the 1st of each month)
 WATCH_MIN, WATCH_BELOW = 40, 45.0      # a rule with 40+ graded picks under 45% goes on the watch list
 PAUSE_MIN, PAUSE_BELOW = 100, 45.0     # 100+ graded picks under 45%: the rule is paused (picks stop, record stays)
