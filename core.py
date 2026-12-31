@@ -461,8 +461,9 @@ def annotate_trends(trend_list, tlog, G):
         r = stats.get((key, b), dict(w=0, l=0, cw=0, cl=0)); n = r['w'] + r['l']
         win = t['dir'] > 0
         kind = 'win streak' if t['cat'] == 'streak' and win else ('head-to-head win streak' if t['cat'] == 'h2h' else 'losing streak')
-        words = ('won outright', 'covered the spread') if win else ('lost outright', 'failed to cover')
-        txt = f"Live this season ({kind}, team is {'an' if ts > 0 else 'a'} {b}): {words[0]} {r['w']}-{r['l']}, {words[1]} {r['cw']}-{r['cl']}."
+        pre = f"Live this season ({kind}, team is {'an' if ts > 0 else 'a'} {b}): "
+        if win: txt = pre + f"won outright {r['w']}-{r['l']}, covered the spread {r['cw']}-{r['cl']}."
+        else: txt = pre + f"lost outright in {r['w']} of {n} games, covered the spread in {r['cl']} of {r['cw'] + r['cl']}."
         if n == 0: txt = f"Live this season ({kind}, team is {'an' if ts > 0 else 'a'} {b}): no games yet at this spread size."
         elif n < 20: txt += f" Only {n} game{'s' if n != 1 else ''} so far."
         note = LONG_NOTES.get((t['cat'], t['dir'], 'underdog' if ts > 0 else 'x')) or LONG_NOTES.get((t['cat'], t['dir'], 'all'))
