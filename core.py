@@ -471,6 +471,202 @@ def annotate_trends(trend_list, tlog, G):
     return trend_list
 
 
+# ------------------------------------------------------------------ daily Cheat Sheet tab
+def _rids(e):
+    return [r['id'] if isinstance(r, dict) else r for r in (e.get('rules') or [])]
+
+
+CHEAT_ROWS = [   # key, group, label, test on one spread pick
+    ('s7', 'strong', '7+ graded spread picks', lambda e: e['score'] >= 7),
+    ('s7d4', 'strong', '7+ underdog, +4 to +9.5', lambda e: e['score'] >= 7 and 4 <= e['line'] < 10),
+    ('s7d10', 'strong', '7+ underdog, +10 to +29.5', lambda e: e['score'] >= 7 and 10 <= e['line'] < 30),
+    ('s7d30', 'strong', '7+ underdog, +30 or more', lambda e: e['score'] >= 7 and e['line'] >= 30),
+    ('s7f10', 'strong', '7+ favorite, under 10 points', lambda e: e['score'] >= 7 and -10 < e['line'] < 0),
+    ('scold', 'strong', 'Cold team picks (under 50% against the spread)', lambda e: e.get('form') == 'cold'),
+    ('sr15', 'strong', 'Rule 15 on the Rules tab', lambda e: 14 in _rids(e)),
+    ('w6', 'weak', 'Picks graded 6 or lower', lambda e: e['score'] <= 6),
+    ('w7f10', 'weak', '7+ favorite, 10 or more points', lambda e: e['score'] >= 7 and e['line'] <= -10),
+    ('w7s4', 'weak', '7+ picks with a spread under 4', lambda e: e['score'] >= 7 and abs(e['line']) < 4),
+    ('whot', 'weak', 'Hot team picks (50%+ against the spread)', lambda e: e.get('form') == 'hot'),
+    ('wopp', 'weak', 'Weak-opponent tiebreaker', lambda e: e.get('oweak') is True),
+]
+CHEAT_TESTED = [
+    'Team has gone Over 6+ straight, game goes Over: 52.4% (795-723). Not an edge. Live Over trends are running higher, so treat them as a side bet.',
+    'Underdogs cover 49.5% to 51.4% at every spread size. Favorites of 15+ cover 48% to 50%. The edge is in the pick, not the spread size.',
+    'Head-to-head streaks (5+ meetings): the streak team covers 49.9%. No edge.',
+    'Losing streak of 8+ games: the team covers 51.0%. As a 10 to 14.5 point underdog it covered 56.1% (308-237).',
+    'Fade an 8+ game win-streak underdog at +4 or more (bet the favorite on the spread): 56.0% (177-139).',
+    'Rest spot: the rested team covers 56.2% (439-342), mostly in March conference tournaments.',
+]
+CHEAT_ALT = [[0, 50], [3, 62], [5, 70], [7, 76], [10, 83], [15, 91]]
+
+
+def _cheat_conf(n, group, pct):
+    if group == 'weak': return 'Skip' if pct is not None and pct < 50 else 'Watch'
+    return 'Low' if n < 15 else ('Medium' if n < 50 else 'Good')
+
+
+def cheat_sheet(log, tlog, G, picks, trend_list, clog=None):
+    clog = clog if clog is not None else []
+    """Live record for each cheat-sheet group, plus which of today's picks and trends fall in each one."""
+    graded = [e for e in log if e.get('kind') == 'ats' and e.get('result') in ('W', 'L')]
+    today = [p for p in picks if p.get('kind') == 'ats']
+    rows = []; tags = {id(p): dict(strong=[], weak=[]) for p in today}
+    for key, group, label, test in CHEAT_ROWS:
+        w = sum(1 for e in graded if test(e) and e['result'] == 'W'); l = sum(1 for e in graded if test(e) and e['result'] == 'L')
+        n = w + l; pct = round(100 * w / n, 1) if n else None
+        hit = [p for p in today if test(p)]
+        for p in hit: tags[id(p)][group].append(f'{label} ({w}-{l})')
+        rows.append(dict(key=key, group=group, label=label, w=w, l=l, n=n, pct=pct, conf=_cheat_conf(n, group, pct), today=[p['pick'] for p in hit]))
+    # the fade: an underdog on an 8+ game win streak, at +4 or more. The bet is the favorite on the spread.
+    gi = G.drop_duplicates('id').set_index('id'); fw = fl = 0; seen = set()
+    for e in tlog:
+        if e.get('cat') != 'streak' or e.get('ptype') != 'su' or e.get('dir') != 1 or e.get('sp') is None or e['id'] not in gi.index: continue
+        k = (e['id'], e['team'])
+        if k in seen: continue
+        seen.add(k); g = gi.loc[e['id']]
+        if g.status != 'final' or pd.isna(g.homePoints): continue
+        home = e['team'] == g.homeTeam; ts = e['sp'] if home else -e['sp']; m = g.m if home else -g.m
+        if ts < 4 or m + ts == 0: continue
+        if m + ts > 0: fl += 1
+        else: fw += 1
+    fade_today = []
+    for t in trend_list:
+        if t.get('cat') == 'streak' and t.get('ptype') == 'su' and t.get('dir') == 1 and t.get('sp') is not None and t.get('team'):
+            ts = t['sp'] if t['team'] == t.get('home') else -t['sp']
+            if ts >= 4:
+                opp = t.get('home') if t['team'] == t.get('away') else t.get('away')
+                fade_today.append(f"{opp} -{ts:g} (fade {t['team']}, {t['text'].split(' has ')[1].rstrip('.')})")
+    n = fw + fl; pct = round(100 * fw / n, 1) if n else None
+    rows.insert(7, dict(key='fade', group='strong', label='Fade: underdog on an 8+ game win streak at +4 or more (bet the favorite on the spread)', w=fw, l=fl, n=n, pct=pct, conf='Low' if n < 15 else 'Medium', today=fade_today))
+    picks_out = [dict(id=p['id'], team=p['team'], line=p['line'], pick=p['pick'], matchup=p.get('matchup', ''), tip=p.get('tip'), score=p['score'], strong=tags[id(p)]['strong'], weak=tags[id(p)]['weak']) for p in today]
+    picks_out.sort(key=lambda x: (len(x['weak']) - len(x['strong']), -x['score']))
+    for i, x in enumerate(picks_out): x['rank'] = i + 1
+    totals = _cheat_totals(picks, tlog, trend_list); mls = _cheat_ml(tlog, G, trend_list)
+    clog = _cheat_top1(clog, picks_out, totals, mls, G)
+    return dict(rows=rows, picks=picks_out, totals=totals, ml=mls, top1=_cheat_top1_summary(clog), tested=CHEAT_TESTED, alt=CHEAT_ALT), clog
+
+
+def _tz_date(tip):
+    from zoneinfo import ZoneInfo
+    return datetime.fromisoformat(tip).astimezone(ZoneInfo('America/Chicago')).strftime('%Y-%m-%d')
+
+
+def _tot_bucket(tt):
+    return 'under 135' if tt < 135 else '135-145' if tt < 145 else '145-155' if tt < 155 else '155+'
+
+
+def _cheat_totals(picks, tlog, trend_list):
+    """Point totals, ranked: Over/Under trends and Under picks, by the live record of that kind of trend at that total size."""
+    st = {}; seen = set()
+    for e in tlog:
+        if e.get('ptype') != 'ou' or e.get('result') not in ('W', 'L') or e.get('tt') is None or e.get('cat') == 'rest': continue
+        k = (e['id'], e.get('team'), e['text'])
+        if k in seen: continue
+        seen.add(k); r = st.setdefault((e['dir'], _tot_bucket(e['tt'])), [0, 0]); r[0 if e['result'] == 'W' else 1] += 1
+    out = {}
+    for t in trend_list:
+        if t.get('ptype') != 'ou' or t.get('tt') is None or t.get('cat') == 'rest': continue
+        b = _tot_bucket(t['tt']); w, l = st.get((t['dir'], b), [0, 0]); n = w + l
+        side = 'Over' if t['dir'] > 0 else 'Under'
+        x = out.setdefault((t['id'], t['dir']), dict(id=t['id'], side=side, line=t['tt'], matchup=t['matchup'], tip=t['tip'], why=[], bucket=b, w=w, l=l, n=n, pct=round(100 * w / n, 1) if n else None, kind='trend', dir=t['dir']))
+        x['why'].append(t['text']); x['score'] = max(x.get('score', 0), t.get('score', 0))
+    lst = list(out.values())
+    for p in picks:
+        if p.get('kind') == 'ou':
+            lst.append(dict(id=p['id'], side='Under', line=None, matchup=p.get('matchup', ''), tip=p.get('tip'), why=[p['pick']], bucket='system pick', w=0, l=0, n=0, pct=None, kind='pick', dir=-1))
+    for x in lst:
+        x['conf'] = 'Low' if x['n'] < 15 else 'Medium' if x['n'] < 50 else 'Good'
+        x['flag'] = 'Skip: this kind has lost live' if x['pct'] is not None and x['pct'] < 50 and x['n'] >= 8 else ''
+    lst.sort(key=lambda x: (x['flag'] != '', x['n'] < 5, -(x['pct'] or 0), -x.get('score', 0), -x['n']))
+    for i, x in enumerate(lst): x['rank'] = i + 1
+    return lst
+
+
+def _imp(o):
+    return 100 / (o + 100) if o > 0 else -o / (-o + 100)
+
+
+def _cheat_ml(tlog, G, trend_list):
+    """Moneylines, ranked by the chance the team wins (the market price with the vig taken out). Live record = how that kind of trend has gone."""
+    gi = G.drop_duplicates('id').set_index('id'); st = {}; seen = set()
+    for e in tlog:
+        if e.get('ptype') != 'su' or e.get('result') not in ('W', 'L') or e.get('sp') is None or e['id'] not in gi.index or e.get('cat') == 'rest': continue
+        k = (e['id'], e.get('team'), e['text'])
+        if k in seen: continue
+        seen.add(k); g = gi.loc[e['id']]; ts = e['sp'] if e['team'] == g.homeTeam else -e['sp']
+        r = st.setdefault(((e['cat'], e['dir']), _trend_bucket(ts)), [0, 0]); r[0 if e['result'] == 'W' else 1] += 1
+    out = {}
+    for t in trend_list:
+        if t.get('ptype') != 'su' or t.get('cat') == 'rest' or t.get('sp') is None or not t.get('team') or t['id'] not in gi.index: continue
+        g = gi.loc[t['id']]
+        if pd.isna(g.get('hml')) or pd.isna(g.get('aml')): continue
+        ph, pa = _imp(g.hml), _imp(g.aml); tot = ph + pa
+        trend_home = t['team'] == t['home']; ts = t['sp'] if trend_home else -t['sp']
+        fade = t['dir'] > 0 and ts > 0                # underdog on a win streak: bet the other team
+        bet_home = (not trend_home) if fade else (trend_home if t['dir'] > 0 else not trend_home)
+        bet = t['home'] if bet_home else t['away']; bet_ts = (t['sp'] if bet_home else -t['sp'])
+        if bet_ts > 0: continue                      # only teams favored on the spread; underdog streaks are a fade, see the spread list
+        w, l = st.get(((t['cat'], t['dir']), _trend_bucket(ts)), [0, 0]); n = w + l
+        if fade: w, l = l, w                           # the fade wins when the streak team loses
+        price = int(g.hml if bet_home else g.aml)
+        x = out.setdefault((t['id'], bet), dict(id=t['id'], team=bet, matchup=t['matchup'], tip=t['tip'], price=price, prob=round(100 * (ph if bet_home else pa) / tot, 1), why=[], recs=[], spread=-bet_ts))
+        x['why'].append(('Fade: ' if fade else '') + t['text']); x['recs'].append(f"{w}-{l}" if n else 'no games yet')
+        x['n'] = min(x.get('n', 999), n)
+    lst = list(out.values())
+    for x in lst:
+        x['note'] = 'Near-lock, pays very little' if x['prob'] >= 85 else ''
+        x['conf'] = 'Low' if x.get('n', 0) < 15 else 'Medium'
+    lst.sort(key=lambda x: (x['note'] != '', -x['prob']))
+    for i, x in enumerate(lst): x['rank'] = i + 1
+    return lst
+
+
+def _cheat_top1(clog, spreads, totals, mls, G):
+    """Keep the #1 pick of each list for each game day, then grade it. A day's #1 is frozen once its game has tipped."""
+    now = datetime.now(timezone.utc).isoformat()
+    gi = G.drop_duplicates('id').set_index('id')
+    best = {}
+    if spreads: best['spread'] = spreads[0]
+    if totals: best['total'] = totals[0]
+    if mls: best['ml'] = mls[0]
+    for cat, p in best.items():
+        if not p.get('tip'): continue
+        d = _tz_date(p['tip'])
+        e = next((x for x in clog if x['date'] == d and x['cat'] == cat), None)
+        if e and e['tip'] <= now: continue           # frozen
+        new = dict(date=d, cat=cat, id=p['id'], tip=p['tip'], result=None,
+                   label=p['pick'] if cat == 'spread' else (f"{p['side']} {p['line']:g} ({p['matchup']})" if cat == 'total' and p.get('line') is not None else (f"{p['team']} moneyline" if cat == 'ml' else p['matchup'])))
+        if cat == 'spread': new.update(team=p['team'], line=p['line'])
+        if cat == 'total': new.update(dir=p['dir'], tt=p.get('line'))
+        if cat == 'ml': new.update(team=p['team'])
+        if e: clog[clog.index(e)] = new
+        else: clog.append(new)
+    for e in clog:
+        if e.get('result') is not None or e['id'] not in gi.index: continue
+        g = gi.loc[e['id']]
+        if g.status != 'final' or pd.isna(g.homePoints): continue
+        if e['cat'] == 'total':
+            if e.get('tt') is None: e['result'] = 'V'; continue
+            v = (g.tot - e['tt']) * e['dir']
+        else:
+            m = g.m if e['team'] == g.homeTeam else -g.m
+            v = m + e['line'] if e['cat'] == 'spread' else m
+        e['result'] = 'P' if v == 0 else ('W' if v > 0 else 'L')
+    return clog
+
+
+def _cheat_top1_summary(clog):
+    out = {}
+    for cat in ('spread', 'total', 'ml'):
+        g = [e for e in clog if e['cat'] == cat and e.get('result') in ('W', 'L')]
+        w = sum(e['result'] == 'W' for e in g); l = len(g) - w
+        out[cat] = dict(w=w, l=l, pct=round(100 * w / (w + l), 1) if g else None)
+    out['recent'] = sorted([e for e in clog if e.get('result')], key=lambda e: e['tip'], reverse=True)[:30]
+    out['today'] = sorted([e for e in clog if not e.get('result')], key=lambda e: e['tip'])
+    return out
+
+
 # ------------------------------------------------------------------ monthly review (runs on the 1st of each month)
 WATCH_MIN, WATCH_BELOW = 40, 45.0      # a rule with 40+ graded picks under 45% goes on the watch list
 PAUSE_MIN, PAUSE_BELOW = 100, 45.0     # 100+ graded picks under 45%: the rule is paused (picks stop, record stays)

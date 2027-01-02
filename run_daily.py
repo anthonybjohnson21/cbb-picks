@@ -81,6 +81,12 @@ try:
     core.annotate_trends(trend_list, tlog, G)      # live record under each trend; a bonus, never stops the run
 except Exception as ex:
     print('trend records skipped:', ex)
+try:
+    clog = load(root / 'cheat_log.json', [])
+    cheat, clog = core.cheat_sheet(log, tlog, G, picks, trend_list, clog)     # the Cheat Sheet tab; a bonus, never stops the run
+    json.dump(clog, open(root / 'cheat_log.json', 'w'), separators=(',', ':'))
+except Exception as ex:
+    print('cheat sheet skipped:', ex); cheat = None
 tkeys = {(t['id'], t['text']) for t in trend_list}
 trends_recent = [t for t in tlog if t['tip'] > cut and (t['id'], t['text']) not in tkeys]
 teamconf = {}
@@ -91,7 +97,7 @@ graded = [e for e in log if e['result'] in ('W', 'L', 'P')]
 graded.sort(key=lambda e: e['tip'], reverse=True)
 health = dict(ok=not warn, checkedAt=now.isoformat(), warnings=warn)
 data = dict(health=health, updated=now.isoformat(), statsAsOf=state['stats'].get('asOf'), checked=checked, picks=picks, record=rec, recent=graded[:80],
-            ruleState=dict(paused=rstate.get('paused', {}), changes=rstate.get('changes', [])[-10:], lastReview=rstate.get('lastReview')), trends=trend_list, trendRecord=core.trend_record(tlog), teamConf=teamconf, trendsRecent=trends_recent, yesterday=yest, rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
+            ruleState=dict(paused=rstate.get('paused', {}), changes=rstate.get('changes', [])[-10:], lastReview=rstate.get('lastReview')), trends=trend_list, cheat=cheat, trendRecord=core.trend_record(tlog), teamConf=teamconf, trendsRecent=trends_recent, yesterday=yest, rules=[dict(core.rule_card(r), kind=r['kind']) for r in core.RULES])
 # everything passed the checks: now save
 if not a.no_fetch:
     for name, obj in (('games', state['games']), ('lines', state['lines']), ('stats', state['stats'])):

@@ -57,7 +57,7 @@ th{color:var(--mute);font-weight:600;font-size:12px}
 <main id="view"></main>
 </div>
 <script>
-var TABS=[["ats","Spread"],["ou","Over/Under"],["tr","Crazy Trends"],["rec","Record"],["rules","Rules"],["bets","My Bets"]];
+var TABS=[["ats","Spread"],["ou","Over/Under"],["tr","Crazy Trends"],["cs","Cheat Sheet"],["rec","Record"],["rules","Rules"],["bets","My Bets"]];
 var D=null,cur="ats",showAll={},confSel={};
 function el(t,a,k){var e=document.createElement(t);for(var x in (a||{})){if(x==="class")e.className=a[x];else if(x==="text")e.textContent=a[x];else e.setAttribute(x,a[x]);}(k||[]).forEach(function(c){if(c==null)return;e.appendChild(typeof c==="string"?document.createTextNode(c):c);});return e;}
 function money(n){var s=Math.abs(n).toFixed(2);return(n<0?"-$":"$")+s.replace(/\B(?=(\d{3})+(?!\d))/g,",");}
@@ -434,7 +434,46 @@ function banner(){var rs=D.ruleState||{},ch=rs.changes||[],cut=Date.now()-5*864e
  var rec=ch.filter(function(c){return new Date(c.date+"T12:00:00").getTime()>cut;});if(!rec.length)return;
  var v=document.getElementById("view");var b=el("div",{class:"warn",style:"border-left-color:var(--bad)"},[el("b",{text:"System notice: "}),el("span",{text:rec.map(function(c){return c.date+": "+c.text;}).join("  |  ")})]);v.insertBefore(b,v.firstChild);}
 function render(){if(!D)return;render2();banner();}
-function render2(){if(cur==="ats"||cur==="ou")picksView(cur);else if(cur==="tr")trendsView();else if(cur==="rec")recView();else if(cur==="rules")rulesView();else betsView();}
+function csTable(rows,group){
+ var t=el("table");t.appendChild(el("thead",{},[el("tr",{},["Condition","Record","Win %","Games","Confidence","Today's picks in this group"].map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");
+ rows.filter(function(r){return r.group===group;}).forEach(function(r){
+  tb.appendChild(el("tr",{},[el("td",{text:r.label}),el("td",{text:r.w+"-"+r.l}),el("td",{class:r.pct==null?"":(r.pct>=52.4?"pos":"neg"),text:r.pct==null?"--":r.pct+"%"}),el("td",{text:String(r.n)}),el("td",{text:r.conf}),el("td",{text:r.today.length?r.today.join(" | "):"None today"})]));});
+ t.appendChild(tb);return t;}
+function csView(){
+ var v=document.getElementById("view");v.textContent="";var C=D.cheat;
+ if(!C){v.appendChild(el("div",{class:"empty",text:"The Cheat Sheet fills in after the next daily run."}));return;}
+ v.appendChild(el("div",{class:"warn",text:"Live records from this season's graded picks. They are small samples, so read the Confidence column. Break-even at -110 is 52.4%. The lists update every run."}));
+function H(t){return el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:t});}
+ function tbl(heads,rows){var t=el("table");t.appendChild(el("thead",{},[el("tr",{},heads.map(function(h){return el("th",{text:h});}))]));var tb=el("tbody");rows.forEach(function(r){tb.appendChild(el("tr",{},r.map(function(c){return c&&c.nodeType?c:el("td",{text:String(c==null?"":c)});})));});t.appendChild(tb);return el("div",{class:"card scroll"},[t]);}
+ function td(t,c){return el("td",{class:c||"",text:t});}
+ function tm(x){try{return new Date(x).toLocaleString("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZone:"America/Chicago"})+" CT";}catch(e){return "";}}
+ var T1=C.top1||{};
+ v.appendChild(H("Record of the #1 pick in each list"));
+ var g=el("div",{class:"tiles"});[["spread","Spread #1"],["total","Point total #1"],["ml","Moneyline #1"]].forEach(function(k){var r=(T1[k[0]]||{w:0,l:0,pct:null});g.appendChild(tile(r.w+"-"+r.l,k[1]+(r.pct==null?" (starts tomorrow)":" ("+r.pct+"%)"),r.pct!=null&&r.pct>=52.4?"pos":""));});v.appendChild(g);
+ if((T1.today||[]).length)v.appendChild(tbl(["Today's #1 (locked at tip)","List","Tip"],T1.today.map(function(e){return [e.label,{spread:"Spread",total:"Point total",ml:"Moneyline"}[e.cat],tm(e.tip)];})));
+ if((T1.recent||[]).length)v.appendChild(tbl(["Day","List","#1 pick","Result"],T1.recent.map(function(e){return [e.date,{spread:"Spread",total:"Point total",ml:"Moneyline"}[e.cat],e.label,td(e.result==="W"?"Win":e.result==="L"?"Loss":e.result==="P"?"Push":"Void",e.result)];})));
+ v.appendChild(H("Spreads, strongest to weakest"));
+ if(!C.picks.length)v.appendChild(el("div",{class:"meta",text:"No spread picks today."}));
+ else v.appendChild(tbl(["#","Pick","Tip","Score","Strong groups (live record)","Weak groups (live record)"],C.picks.map(function(p){return [p.rank,p.pick+" ("+p.matchup+")",tm(p.tip),p.score,td(p.strong.length?p.strong.join("; "):"None",p.strong.length?"pos":""),td(p.weak.length?p.weak.join("; "):"None",p.weak.length?"neg":"")];})));
+ v.appendChild(H("Point totals, ranked by live record"));
+ if(!(C.totals||[]).length)v.appendChild(el("div",{class:"meta",text:"No total trends today."}));
+ else v.appendChild(tbl(["#","Bet","Game","Tip","Live record of this kind at this total","Why"],C.totals.map(function(x){return [x.rank,x.side+(x.line!=null?" "+x.line:""),x.matchup,tm(x.tip),td(x.n?x.w+"-"+x.l+" ("+x.pct+"%) "+x.bucket+(x.flag?" | "+x.flag:""):"no games yet",x.flag?"neg":(x.pct>=55?"pos":"")),x.why.join(" ")];})));
+ v.appendChild(H("Moneylines, ranked by chance to win"));
+ if(!(C.ml||[]).length)v.appendChild(el("div",{class:"meta",text:"No moneyline trends today."}));
+ else v.appendChild(tbl(["#","Team","Price","Chance to win","Live record of the trend","Why"],C.ml.map(function(x){return [x.rank,x.team+" ("+x.matchup+")",x.price>0?"+"+x.price:String(x.price),x.prob+"%"+(x.note?" | "+x.note:""),x.recs.join(" / "),x.why.join(" ")];})));
+ v.appendChild(el("div",{class:"meta",text:"Moneyline chance = the market price with the bookmaker margin removed. Underdog win streaks are left out (4-13 live); use the fade on the Spread list instead."}));
+ v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:"Strong so far"}));
+ v.appendChild(el("div",{class:"card scroll"},[csTable(C.rows,"strong")]));
+ v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:"Weak so far"}));
+ v.appendChild(el("div",{class:"card scroll"},[csTable(C.rows,"weak")]));
+ v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:"Tested on 15 seasons"}));
+ var ul=el("ul",{class:"why"});(C.tested||[]).forEach(function(x){ul.appendChild(el("li",{text:x}));});v.appendChild(el("div",{class:"card"},[ul]));
+ v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:"Alt lines: how often an extra cushion hits"}));
+ var ta=el("table");ta.appendChild(el("thead",{},[el("tr",{},["Extra points past the posted line","Hits"].map(function(h){return el("th",{text:h});}))]));var tb2=el("tbody");
+ (C.alt||[]).forEach(function(a){tb2.appendChild(el("tr",{},[el("td",{text:a[0]===0?"+0 (posted line)":"+"+a[0]}),el("td",{text:a[1]+"%"})]));});ta.appendChild(tb2);
+ v.appendChild(el("div",{class:"card scroll"},[ta,el("div",{class:"meta",text:"15 seasons, all games. A price is only worth paying if it is lower than the hit rate."})]));
+}
+function render2(){if(cur==="ats"||cur==="ou")picksView(cur);else if(cur==="tr")trendsView();else if(cur==="cs")csView();else if(cur==="rec")recView();else if(cur==="rules")rulesView();else betsView();}
 if(tok())setTimeout(pullPush,300);
 (function(){var h=(location.hash||"").slice(1);if(TABS.some(function(t){return t[0]===h;}))cur=h;tabs();
  fetch("data.json?"+Date.now()).then(function(r){return r.json();}).then(function(d){D=d;var u=new Date(d.updated);document.getElementById("upd").textContent="Updated "+u.toLocaleString([], {weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" | team stats as of "+(d.statsAsOf||"n/a")+(d.health?(d.health.ok?" | data checks passed":" | data check notes: "+d.health.warnings.length):"");render();})
