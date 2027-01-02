@@ -458,11 +458,11 @@ function H(t){return el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-se
  v.appendChild(H("Point totals, ranked by live record"));
  if(!(C.totals||[]).length)v.appendChild(el("div",{class:"meta",text:"No total trends today."}));
  else v.appendChild(tbl(["#","Bet","Game","Tip","Live record of this kind at this total","Why"],C.totals.map(function(x){return [x.rank,x.side+(x.line!=null?" "+x.line:""),x.matchup,tm(x.tip),td(x.n?x.w+"-"+x.l+" ("+x.pct+"%) "+x.bucket+(x.flag?" | "+x.flag:""):"no games yet",x.flag?"neg":(x.pct>=55?"pos":"")),x.why.join(" ")];})));
- v.appendChild(H("Moneylines, ranked by chance to win"));
+ v.appendChild(H("Moneylines, ranked by live record"));
  if((C.mlTable||[]).length)v.appendChild(tbl(["Win streak table (live this season)","Won outright","Covered the spread"],C.mlTable.map(function(r){return [r.label,r.w+"-"+r.l,r.cw+"-"+r.cl];})));
  if(!(C.ml||[]).length)v.appendChild(el("div",{class:"meta",text:"No moneyline trends today."}));
- else v.appendChild(tbl(["#","Team","Price","Chance to win","Live record of the trend","Which row of the table","Why"],C.ml.map(function(x){return [x.rank,x.team+" ("+x.matchup+")",x.price>0?"+"+x.price:String(x.price),x.prob+"%"+(x.note?" | "+x.note:""),x.recs.join(" / "),(x.buckets||[]).join("; "),x.why.join(" ")];})));
- v.appendChild(el("div",{class:"meta",text:"Chance to win = the market price with the bookmaker margin removed. The live record of each trend comes from the table above the list."}));
+ else v.appendChild(tbl(["#","Team","Live win rate | favorite by","Live record of the trend","Which row of the table","Price","Why"],C.ml.map(function(x){return [x.rank,x.team+" ("+x.matchup+")",x.price>0?"+"+x.price:String(x.price),x.rate+"% | "+x.spread+" pts"+(x.note?" | "+x.note:""),x.recs.join(" / "),(x.buckets||[]).join("; "),(x.price>0?"+"+x.price:String(x.price))+" ("+x.prob+"%)",x.why.join(" ")];})));
+ v.appendChild(el("div",{class:"meta",text:"Ranked by the live win rate of each trend at its spread size (a 14-2 record counts as about 83%, so small samples are pulled toward the middle). Ties go to the bigger favorite, then the longer win streak, then the opponent losing streak. Favorites by 10+ sit at the bottom."}));
  v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:"Strong so far"}));
  v.appendChild(el("div",{class:"card scroll"},[csTable(C.rows,"strong")]));
  v.appendChild(el("h2",{style:"font:700 17px 'Space Grotesk',Inter,sans-serif;margin:18px 0 10px",text:"Weak so far"}));

@@ -1,5 +1,5 @@
 """Core engine: fetch data, build features, match rules, make picks, grade picks."""
-import json, os, time, urllib.request, urllib.parse
+import json, os, re, time, urllib.request, urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import numpy as np, pandas as pd
@@ -587,6 +587,9 @@ def _imp(o):
     return 100 / (o + 100) if o > 0 else -o / (-o + 100)
 
 
+ML_BIG = 10      # favorites by this many points or more sit at the bottom of the moneyline list and can never be its #1
+
+
 def _ml_stats(tlog, G):
     """Live moneyline record of each kind of trend by spread size: {(dir, bucket): [held, failed]}. Win streaks and head-to-head streaks are counted together."""
     gi = G.drop_duplicates('id').set_index('id'); st = {}; seen = set()
@@ -637,14 +640,18 @@ def _cheat_ml(tlog, G, trend_list):
         x = out.setdefault((t['id'], bet), dict(id=t['id'], team=bet, matchup=t['matchup'], tip=t['tip'], price=price, prob=round(100 * (ph if bet_home else pa) / tot, 1), why=[], recs=[], spread=-bet_ts))
         x['why'].append(('Fade: ' if fade else '') + t['text']); x['recs'].append(f"{w}-{l}" if n else 'no games yet')
         x['n'] = min(x.get('n', 999), n)
+        mm = re.search(r'(won|lost) (\d+) games in a row', t['text'])
+        if mm and t['dir'] > 0 and not fade and mm.group(1) == 'won': x['fstreak'] = max(x.get('fstreak', 0), int(mm.group(2)))
+        if mm and t['dir'] < 0 and mm.group(1) == 'lost': x['ostreak'] = max(x.get('ostreak', 0), int(mm.group(2)))
         x.setdefault('buckets', []).append(('Fade: ' if fade else '') + ('Losing-streak team' if t['dir'] < 0 else 'Streak team') + (' is an ' if ts > 0 else ' is a ') + _trend_bucket(ts) + f' ({w}-{l})')
         if 'bw' not in x or (w + 1) / (n + 2) > (x['bw'] + 1) / (x['bn'] + 2): x['bw'], x['bn'] = w, n
     lst = list(out.values())
     for x in lst:
-        x['note'] = 'Near-lock, pays very little' if x['prob'] >= 85 else ''
+        x['note'] = 'Favorite by 10+, pays little' if x['spread'] >= ML_BIG else ('Near-lock, pays very little' if x['prob'] >= 85 else '')
         x['conf'] = 'Low' if x.get('n', 0) < 15 else 'Medium'
         x['rate'] = max(round(100 * (x['bw'] + 1) / (x['bn'] + 2), 1), 0)     # live win rate of the trend at this spread size (adds one win and one loss so tiny samples do not look perfect)
-    lst.sort(key=lambda x: (x['note'] != '', -x['prob']))
+    # live record of the trend at this spread size first (favorites by 10+ are at the bottom); ties go to the bigger favorite, then the favorite's win streak, then the opponent's losing streak
+    lst.sort(key=lambda x: (x['note'] != '', -x['rate'], -int(x['spread']), -x.get('fstreak', 0), -x.get('ostreak', 0)))
     for i, x in enumerate(lst): x['rank'] = i + 1
     return lst
 
