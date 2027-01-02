@@ -542,9 +542,9 @@ def cheat_sheet(log, tlog, G, picks, trend_list, clog=None):
     picks_out = [dict(id=p['id'], team=p['team'], line=p['line'], pick=p['pick'], matchup=p.get('matchup', ''), tip=p.get('tip'), score=p['score'], strong=tags[id(p)]['strong'], weak=tags[id(p)]['weak']) for p in today]
     picks_out.sort(key=lambda x: (len(x['weak']) - len(x['strong']), -x['score']))
     for i, x in enumerate(picks_out): x['rank'] = i + 1
-    totals = _cheat_totals(picks, tlog, trend_list); mls = _cheat_ml(tlog, G, trend_list)
+    totals = _cheat_totals(picks, tlog, trend_list); mls = _cheat_ml(tlog, G, trend_list); mltab = _ml_table(tlog, G)
     clog = _cheat_top1(clog, picks_out, totals, mls, G)
-    return dict(rows=rows, picks=picks_out, totals=totals, ml=mls, top1=_cheat_top1_summary(clog), tested=CHEAT_TESTED, alt=CHEAT_ALT), clog
+    return dict(rows=rows, picks=picks_out, totals=totals, ml=mls, mlTable=mltab, top1=_cheat_top1_summary(clog), tested=CHEAT_TESTED, alt=CHEAT_ALT), clog
 
 
 def _tz_date(tip):
@@ -587,15 +587,39 @@ def _imp(o):
     return 100 / (o + 100) if o > 0 else -o / (-o + 100)
 
 
-def _cheat_ml(tlog, G, trend_list):
-    """Moneylines, ranked by the chance the team wins (the market price with the vig taken out). Live record = how that kind of trend has gone."""
+def _ml_stats(tlog, G):
+    """Live moneyline record of each kind of trend by spread size: {(dir, bucket): [held, failed]}. Win streaks and head-to-head streaks are counted together."""
     gi = G.drop_duplicates('id').set_index('id'); st = {}; seen = set()
     for e in tlog:
         if e.get('ptype') != 'su' or e.get('result') not in ('W', 'L') or e.get('sp') is None or e['id'] not in gi.index or e.get('cat') == 'rest': continue
         k = (e['id'], e.get('team'), e['text'])
         if k in seen: continue
         seen.add(k); g = gi.loc[e['id']]; ts = e['sp'] if e['team'] == g.homeTeam else -e['sp']
-        r = st.setdefault(((e['cat'], e['dir']), _trend_bucket(ts)), [0, 0]); r[0 if e['result'] == 'W' else 1] += 1
+        r = st.setdefault((e['dir'], _trend_bucket(ts)), [0, 0]); r[0 if e['result'] == 'W' else 1] += 1
+    return st
+
+
+def _ml_table(tlog, G):
+    """The win-streak table by spread size (moneyline record and spread record), the same rows as the Cheat sheet."""
+    gi = G.drop_duplicates('id').set_index('id'); seen = set(); rows = {}
+    order = ['favorite by 15+', 'favorite by 10-14.5', 'favorite by 7-9.5', 'favorite by 3.5-6.5', 'favorite by 0-3', 'underdog']
+    for e in tlog:
+        if e.get('ptype') != 'su' or e.get('dir') != 1 or e.get('result') not in ('W', 'L') or e.get('sp') is None or e['id'] not in gi.index or e.get('cat') == 'rest': continue
+        k = (e['id'], e.get('team'), e['text'])
+        if k in seen: continue
+        seen.add(k); g = gi.loc[e['id']]
+        if g.status != 'final' or pd.isna(g.homePoints): continue
+        home = e['team'] == g.homeTeam; ts = e['sp'] if home else -e['sp']; m = g.m if home else -g.m
+        b = _trend_bucket(ts); b = 'underdog' if b.startswith('underdog') else b
+        r = rows.setdefault(b, [0, 0, 0, 0]); r[0 if e['result'] == 'W' else 1] += 1
+        if m + ts != 0: r[2 if m + ts > 0 else 3] += 1
+    lab = lambda b: ('Streak team is an underdog' if b == 'underdog' else 'Streak team is a ' + b)
+    return [dict(label=lab(b), w=rows[b][0], l=rows[b][1], cw=rows[b][2], cl=rows[b][3]) for b in order if b in rows]
+
+
+def _cheat_ml(tlog, G, trend_list):
+    """Moneylines, ranked by the chance the team wins (the market price with the vig taken out). Live record = how that kind of trend has gone."""
+    gi = G.drop_duplicates('id').set_index('id'); st = _ml_stats(tlog, G)
     out = {}
     for t in trend_list:
         if t.get('ptype') != 'su' or t.get('cat') == 'rest' or t.get('sp') is None or not t.get('team') or t['id'] not in gi.index: continue
@@ -607,16 +631,19 @@ def _cheat_ml(tlog, G, trend_list):
         bet_home = (not trend_home) if fade else (trend_home if t['dir'] > 0 else not trend_home)
         bet = t['home'] if bet_home else t['away']; bet_ts = (t['sp'] if bet_home else -t['sp'])
         if bet_ts > 0: continue                      # only teams favored on the spread; underdog streaks are a fade, see the spread list
-        w, l = st.get(((t['cat'], t['dir']), _trend_bucket(ts)), [0, 0]); n = w + l
+        w, l = st.get((t['dir'], _trend_bucket(ts)), [0, 0]); n = w + l
         if fade: w, l = l, w                           # the fade wins when the streak team loses
         price = int(g.hml if bet_home else g.aml)
         x = out.setdefault((t['id'], bet), dict(id=t['id'], team=bet, matchup=t['matchup'], tip=t['tip'], price=price, prob=round(100 * (ph if bet_home else pa) / tot, 1), why=[], recs=[], spread=-bet_ts))
         x['why'].append(('Fade: ' if fade else '') + t['text']); x['recs'].append(f"{w}-{l}" if n else 'no games yet')
         x['n'] = min(x.get('n', 999), n)
+        x.setdefault('buckets', []).append(('Fade: ' if fade else '') + ('Losing-streak team' if t['dir'] < 0 else 'Streak team') + (' is an ' if ts > 0 else ' is a ') + _trend_bucket(ts) + f' ({w}-{l})')
+        if 'bw' not in x or (w + 1) / (n + 2) > (x['bw'] + 1) / (x['bn'] + 2): x['bw'], x['bn'] = w, n
     lst = list(out.values())
     for x in lst:
         x['note'] = 'Near-lock, pays very little' if x['prob'] >= 85 else ''
         x['conf'] = 'Low' if x.get('n', 0) < 15 else 'Medium'
+        x['rate'] = max(round(100 * (x['bw'] + 1) / (x['bn'] + 2), 1), 0)     # live win rate of the trend at this spread size (adds one win and one loss so tiny samples do not look perfect)
     lst.sort(key=lambda x: (x['note'] != '', -x['prob']))
     for i, x in enumerate(lst): x['rank'] = i + 1
     return lst
